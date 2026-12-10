@@ -367,12 +367,64 @@ uv run fastapi dev app/main.py
 Test the endpoint from another terminal:
 
 ```powershell
-curl.exe -X POST http://127.0.0.1:8000/ask `
-  -H "Content-Type: application/json" `
-  -d '{\"question\":\"How can I reset my password?\"}'
+curl.exe --% -X POST http://127.0.0.1:8000/ask -H "Content-Type: application/json" -d "{\"question\":\"How can I reset my password?\"}"
 ```
 
 Generation or retrieval failures return HTTP 502 without exposing provider details. Empty questions return HTTP 422. This phase does not add conversation history, sessions, escalation, or answer streaming.
+
+## Phase 3B conversation API
+
+The conversation endpoints persist user and assistant messages while using the same grounded answer service:
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `POST` | `/conversations` | Create a conversation |
+| `GET` | `/conversations` | List conversations by most recent activity |
+| `GET` | `/conversations/{conversation_id}` | Retrieve a conversation and chronological messages |
+| `POST` | `/conversations/{conversation_id}/messages` | Submit a message and persist the generated response |
+
+Create a conversation:
+
+```powershell
+curl.exe -X POST http://127.0.0.1:8000/conversations
+```
+
+Submit a message:
+
+```powershell
+curl.exe --% -X POST http://127.0.0.1:8000/conversations/1/messages -H "Content-Type: application/json" -d "{\"content\":\"How can I reset my password?\"}"
+```
+
+Example response:
+
+```json
+{
+  "user_message": {
+    "id": 1,
+    "role": "user",
+    "content": "How can I reset my password?",
+    "created_at": "2026-12-10T18:00:00Z"
+  },
+  "assistant_message": {
+    "id": 2,
+    "role": "assistant",
+    "content": "Use Forgot Password on the login page. [1]",
+    "created_at": "2026-12-10T18:00:01Z",
+    "sources": [
+      {
+        "citation_id": 1,
+        "source": "password-reset.md",
+        "chunk_index": 0
+      }
+    ],
+    "insufficient_information": false
+  }
+}
+```
+
+The response contains both the persisted user message and assistant message, including citation sources and `insufficient_information` for the assistant response. If answer generation fails, the user message remains persisted and the endpoint returns HTTP 502 without an assistant message.
+
+`POST /ask` remains a stateless request-to-answer endpoint. Conversation-based message submission persists both sides of the exchange, but it does not pass prior conversation history to the answer service. Follow-up context and conversational memory are outside this phase.
 
 ## Deployment approach
 
