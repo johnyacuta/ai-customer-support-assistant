@@ -367,9 +367,7 @@ uv run fastapi dev app/main.py
 Test the endpoint from another terminal:
 
 ```powershell
-curl.exe -X POST http://127.0.0.1:8000/ask `
-  -H "Content-Type: application/json" `
-  -d '{\"question\":\"How can I reset my password?\"}'
+curl.exe --% -X POST http://127.0.0.1:8000/ask -H "Content-Type: application/json" -d "{\"question\":\"How can I reset my password?\"}"
 ```
 
 Generation or retrieval failures return HTTP 502 without exposing provider details. Empty questions return HTTP 422. This phase does not add conversation history, sessions, escalation, or answer streaming.
@@ -394,9 +392,7 @@ curl.exe -X POST http://127.0.0.1:8000/conversations
 Submit a message:
 
 ```powershell
-curl.exe -X POST http://127.0.0.1:8000/conversations/1/messages `
-  -H "Content-Type: application/json" `
-  -d '{\"content\":\"How can I reset my password?\"}'
+curl.exe --% -X POST http://127.0.0.1:8000/conversations/1/messages -H "Content-Type: application/json" -d "{\"content\":\"How can I reset my password?\"}"
 ```
 
 Example response:
