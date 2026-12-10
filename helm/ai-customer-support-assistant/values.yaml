@@ -1,0 +1,65 @@
+replicaCount: 1
+
+image:
+  repository: ai-customer-support-assistant-api
+  tag: latest
+  pullPolicy: IfNotPresent
+
+service:
+  type: ClusterIP
+  port: 8000
+
+persistence:
+  size: 1Gi
+  accessMode: ReadWriteOnce
+  storageClass: ""
+
+config:
+  appName: AI Customer Support Assistant
+  appEnv: kubernetes
+  llmProvider: ollama
+  llmModel: llama3.2:3b
+  ollamaBaseUrl: http://host.docker.internal:11434
+  embeddingModel: nomic-embed-text
+  chromaCollectionName: knowledge_base
+  chunkSize: "800"
+  chunkOverlap: "100"
+  retrievalTopK: "5"
+  maxRetrievalDistance: "0.70"
+  conversationHistoryLimit: "10"
+
+resources:
+  requests:
+    cpu: 250m
+    memory: 512Mi
+  limits:
+    cpu: "1"
+    memory: 1Gi
+
+livenessProbe:
+  enabled: true
+  path: /health
+  initialDelaySeconds: 10
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+readinessProbe:
+  enabled: true
+  path: /ready
+  initialDelaySeconds: 15
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 6
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 10001
+  runAsGroup: 10001
+  fsGroup: 10001
+
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
