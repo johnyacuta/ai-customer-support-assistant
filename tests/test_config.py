@@ -8,6 +8,9 @@ def test_settings_load_from_environment(monkeypatch) -> None:
     monkeypatch.setenv("APP_NAME", "Test Assistant")
     monkeypatch.setenv("DATABASE_URL", "sqlite:///./test.db")
     monkeypatch.setenv("LLM_MODEL", "test-model")
+    monkeypatch.setenv("KNOWLEDGE_BASE_DIRECTORY", "./test-knowledge")
+    monkeypatch.setenv("CHUNK_SIZE", "400")
+    monkeypatch.setenv("CHUNK_OVERLAP", "50")
 
     settings = Settings(_env_file=None)
 
@@ -15,6 +18,9 @@ def test_settings_load_from_environment(monkeypatch) -> None:
     assert settings.database_url == "sqlite:///./test.db"
     assert settings.llm_model == "test-model"
     assert settings.embedding_model == "nomic-embed-text"
+    assert settings.knowledge_base_directory == "./test-knowledge"
+    assert settings.chunk_size == 400
+    assert settings.chunk_overlap == 50
 
 
 def test_settings_reject_unsupported_provider(monkeypatch) -> None:
@@ -22,3 +28,8 @@ def test_settings_reject_unsupported_provider(monkeypatch) -> None:
 
     with pytest.raises(ValidationError):
         Settings(_env_file=None)
+
+
+def test_settings_reject_chunk_overlap_at_or_above_chunk_size() -> None:
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, chunk_size=100, chunk_overlap=100)

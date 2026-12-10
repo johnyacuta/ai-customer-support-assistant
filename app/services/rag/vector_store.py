@@ -20,6 +20,14 @@ class VectorStore(Protocol):
     ) -> None:
         ...
 
+    def replace_source_chunks(
+        self,
+        source: str,
+        chunks: list[DocumentChunk],
+        embeddings: list[list[float]],
+    ) -> None:
+        ...
+
     def search(self, embedding: list[float], limit: int) -> list[RetrievedChunk]:
         ...
 
@@ -55,6 +63,29 @@ class ChromaVectorStore:
             metadatas=[chunk.metadata for chunk in chunks],
             embeddings=embeddings,
         )
+
+    def replace_source_chunks(
+        self,
+        source: str,
+        chunks: list[DocumentChunk],
+        embeddings: list[list[float]],
+    ) -> None:
+        if len(chunks) != len(embeddings):
+            raise ValueError("Each document chunk must have exactly one embedding")
+        if any(chunk.metadata.get("source") != source for chunk in chunks):
+            raise ValueError("All replacement chunks must belong to the specified source")
+
+        if chunks:
+            self.add_chunks(chunks, embeddings)
+
+        existing_ids = self._collection.get(
+            where={"source": source},
+            include=["metadatas"],
+        )["ids"]
+        current_ids = {chunk.id for chunk in chunks}
+        stale_ids = sorted(set(existing_ids) - current_ids)
+        if stale_ids:
+            self._collection.delete(ids=stale_ids)
 
     def search(self, embedding: list[float], limit: int) -> list[RetrievedChunk]:
         result = self._collection.query(

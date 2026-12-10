@@ -2,9 +2,9 @@
 
 An AI-powered customer support assistant prototype built as a technical take-home assessment. The intended application answers questions using a small knowledge base, preserves conversation context, cites supporting sources, and escalates unresolved issues to a human support workflow.
 
-> **Project status: Phase 1 foundation implemented**
+> **Project status: Phase 1 foundation and Phase 2A ingestion implemented**
 >
-> The current implementation includes the FastAPI foundation, configuration, SQLite models, an Ollama provider adapter, and persistent Chroma/RAG service boundaries. The chat, ingestion, and escalation workflows remain future work.
+> The current implementation includes the FastAPI foundation, configuration, SQLite models, an Ollama provider adapter, persistent Chroma storage, and a document-ingestion command. Chat, retrieval-based answering, and escalation workflows remain future work.
 
 ## Assessment goals
 
@@ -186,22 +186,26 @@ OLLAMA_BASE_URL=http://localhost:11434
 EMBEDDING_MODEL=nomic-embed-text
 
 CHROMA_PERSIST_DIRECTORY=./data/chroma
+CHROMA_COLLECTION_NAME=knowledge_base
+KNOWLEDGE_BASE_DIRECTORY=./knowledge_base
+CHUNK_SIZE=800
+CHUNK_OVERLAP=100
 ```
 
 These are the implemented development defaults. The Ollama URL will need to change depending on where the API and Ollama run. For example, containers in the same Kubernetes namespace can communicate through a Kubernetes Service name.
 
 Do not commit real credentials, tokens, or secrets. A real `.env` file should be excluded from version control.
 
-## Phase 1 local development
+## Local development
 
 ### Prerequisites
 
-Phase 1 prerequisites:
+Current prerequisites:
 
 - Python 3.11 through 3.14.
 - [uv](https://docs.astral.sh/uv/)
 
-Install [Ollama](https://ollama.com/) and pull the configured models when exercising AI operations. Docker, Kind, and kubectl are for later phases.
+Install [Ollama](https://ollama.com/) and pull the embedding model before running ingestion. The generation model is needed in a later phase. Docker, Kind, and kubectl are for later phases.
 
 ### Initial setup
 
@@ -211,37 +215,67 @@ The initial setup flow is:
 2. Copy `.env.example` to `.env` and review local settings.
 3. Run `uv sync` to install the application and development dependencies.
 4. Start the API with `uv run fastapi dev app/main.py`.
-5. Run tests with `uv run pytest`.
+5. Add support documents under `knowledge_base/` and run `uv run python -m app.scripts.ingest`.
+6. Run tests with `uv run pytest`.
 
 The SQLite schema is initialized with SQLAlchemy `create_all` when the application starts. ChromaDB uses its persistent embedded client and creates the configured collection. The database and vector-store directories are local runtime data and are excluded from version control.
 
-The Ollama models are only needed when an AI operation is invoked; they are not required to start the API or pass the test suite.
+The Ollama embedding model is only needed for ingestion; it is not required to start the API or pass the test suite.
 
 ```bash
-ollama pull llama3.2:3b
 ollama pull nomic-embed-text
 ```
 
-## Phase 1 testing
+## Testing
 
-The project uses pytest.
-
-The current pytest suite covers:
+The project uses pytest. Coverage includes:
 
 - Application startup and API endpoint behavior.
-- Configuration loading and validation.
-- Database schema initialization and model persistence.
-- RAG service coordination with mocked provider and vector-store dependencies.
-- Ollama adapter behavior using a mocked client.
-- Health and readiness behavior.
+- Configuration loading, database initialization, and model persistence.
+- Document loading, chunking, error handling, and repeatable ingestion behavior.
+- Chroma persistence and source-chunk replacement.
+- RAG service boundaries and Ollama adapter behavior using mocks.
 
-Tests do not require a running Ollama instance or a hosted model API. External AI calls and readiness dependencies are mocked for deterministic tests.
-
-## Phase 1 scope
-
-Implemented endpoints are `GET /`, `GET /health`, and `GET /ready`. Health reports process responsiveness; readiness checks SQLite and ChromaDB, not Ollama. The initial SQLite schema contains Conversation and Message only. The Ollama adapter and RAG boundaries are available for later phases, but there is no chat endpoint, full document ingestion pipeline, conversation workflow, ticket/escalation workflow, or deployment configuration yet.
+Tests do not require a running Ollama instance or hosted model API.
 
 Embedding generation is explicit through the configured AI provider; ChromaDB is not configured to generate embeddings itself. Changing the embedding provider or model requires re-indexing the knowledge base.
+
+## Phase 2A document ingestion
+
+The ingestion command recursively reads UTF-8 Markdown (`.md`) and plain-text (`.txt`) files from `KNOWLEDGE_BASE_DIRECTORY` (default `knowledge_base/`). Unsupported file types are ignored; empty files are skipped. The tracked `knowledge_base/` directory is a placeholder for your own support material.
+
+For example:
+
+```text
+knowledge_base/
+├── account_access.md
+└── billing/
+    └── billing_faq.txt
+```
+
+Documents are split by character count using `CHUNK_SIZE=800` and `CHUNK_OVERLAP=100` by default. Each stored chunk has a deterministic ID based on its relative source path and index, plus `source`, `chunk_index`, and `filename` metadata. Embeddings are generated in batches per document through the configured Ollama provider, then passed explicitly to the existing persistent Chroma collection (`CHROMA_COLLECTION_NAME`, default `knowledge_base`).
+
+Pull the embedding model and run ingestion:
+
+```bash
+ollama pull nomic-embed-text
+uv run python -m app.scripts.ingest
+```
+
+The command prints counts for discovered/processed documents, generated/stored chunks, skipped documents, and errors. It exits non-zero if any document fails. Re-ingesting a document upserts its current chunks and removes stale chunks for that source. Read/embedding failures leave that source's prior index intact. Removed files are not automatically deleted from Chroma; handle those records manually until a synchronization strategy is added.
+
+An empty document is skipped and clears any previously indexed chunks for that same source. Chunking is character-based rather than token-based; tune the size and overlap for the documents being indexed.
+
+Example summary:
+
+```text
+Documents discovered: 3
+Documents processed: 3
+Chunks generated: 12
+Chunks stored: 12
+Documents skipped: 0
+Errors: 0
+```
 
 ## Deployment approach
 
