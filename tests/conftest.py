@@ -6,6 +6,7 @@ from sqlalchemy import Engine
 
 from app.core.config import Settings
 from app.database.connection import create_database_engine
+from app.database.models import Base
 from app.main import create_app
 from app.services.rag.service import DocumentChunk, RetrievedChunk
 
@@ -70,6 +71,12 @@ def database_engine() -> Iterator[Engine]:
     engine = create_database_engine("sqlite:///:memory:")
     yield engine
     engine.dispose()
+
+
+@pytest.fixture
+def initialized_database_engine(database_engine: Engine) -> Engine:
+    Base.metadata.create_all(bind=database_engine)
+    return database_engine
 
 
 @pytest.fixture

@@ -1,4 +1,5 @@
-from sqlalchemy import inspect
+from sqlalchemy import inspect, text
+from sqlalchemy.exc import IntegrityError
 
 from app.database.connection import create_database_engine, create_session_factory
 from app.database.models import Conversation, Message
@@ -36,5 +37,93 @@ def test_database_engine_creates_sqlite_parent_directory(tmp_path) -> None:
 
     try:
         assert database_path.parent.is_dir()
+    finally:
+        engine.dispose()
+
+
+def test_sqlite_engine_enforces_foreign_keys(database_engine) -> None:
+    with database_engine.connect() as connection:
+        foreign_keys = connection.execute(text("PRAGMA foreign_keys")).scalar_one()
+
+    assert foreign_keys == 1
+
+
+def test_database_rejects_message_for_unknown_conversation(
+    initialized_database_engine,
+) -> None:
+    session_factory = create_session_factory(initialized_database_engine)
+    with session_factory() as session:
+        session.add(Message(conversation_id=999, role="user", content="Hello"))
+
+        try:
+            session.commit()
+        except IntegrityError:
+            session.rollback()
+        else:
+            raise AssertionError("Expected foreign-key violation")
+
+
+def test_database_rejects_invalid_message_role(initialized_database_engine) -> None:
+    session_factory = create_session_factory(initialized_database_engine)
+    with session_factory() as session:
+        conversation = Conversation(session_id="invalid-role")
+        session.add(conversation)
+        session.commit()
+        session.add(
+            Message(
+                conversation_id=conversation.id,
+                role="system",
+                content="Not allowed",
+            )
+        )
+
+        try:
+            session.commit()
+        except IntegrityError:
+            session.rollback()
+        else:
+            raise AssertionError("Expected role constraint violation")
+
+
+def test_existing_database_does_not_add_sources_column(tmp_path) -> None:
+    database_path = tmp_path / "legacy.db"
+    engine = create_database_engine(f"sqlite:///{database_path}")
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                """
+                CREATE TABLE conversations (
+                    id INTEGER PRIMARY KEY,
+                    session_id VARCHAR(128) NOT NULL UNIQUE,
+                    user_id VARCHAR(128),
+                    status VARCHAR(32) NOT NULL,
+                    created_at DATETIME NOT NULL,
+                    updated_at DATETIME NOT NULL
+                )
+                """
+            )
+        )
+        connection.execute(
+            text(
+                """
+                CREATE TABLE messages (
+                    id INTEGER PRIMARY KEY,
+                    conversation_id INTEGER NOT NULL,
+                    role VARCHAR(32) NOT NULL,
+                    content TEXT NOT NULL,
+                    created_at DATETIME NOT NULL,
+                    FOREIGN KEY(conversation_id) REFERENCES conversations(id)
+                        ON DELETE CASCADE
+                )
+                """
+            )
+        )
+
+    try:
+        columns = {
+            column["name"]
+            for column in inspect(engine).get_columns("messages")
+        }
+        assert "sources" not in columns
     finally:
         engine.dispose()

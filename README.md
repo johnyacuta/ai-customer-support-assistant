@@ -221,6 +221,18 @@ The initial setup flow is:
 
 The SQLite schema is initialized with SQLAlchemy `create_all` when the application starts. ChromaDB uses its persistent embedded client and creates the configured collection. The database and vector-store directories are local runtime data and are excluded from version control.
 
+### Resetting local persistence
+
+The project currently uses `create_all` without schema migrations. A database created before the `messages.sources` column was added will not be altered automatically, so the column will be unavailable until the local database is recreated.
+
+For development data that can be discarded, stop the application and reset the default SQLite database:
+
+```powershell
+Remove-Item .\data\app.db
+```
+
+Restart the application to recreate the schema. Back up any conversation data you need to retain first. If `DATABASE_URL` points to a different SQLite file, remove that configured file instead. This reset procedure is intentionally local-only; Alembic or another migration tool will be introduced when schema evolution requires it.
+
 The Ollama embedding model is only needed for ingestion; it is not required to start the API or pass the test suite.
 
 ```bash
