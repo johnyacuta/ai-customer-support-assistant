@@ -76,3 +76,36 @@ class ConversationDetailResponse(ConversationResponse):
 class MessageSubmissionResponse(BaseModel):
     user_message: MessageResponse
     assistant_message: MessageResponse
+    escalation: "EscalationSummary | None" = None
+
+
+class EscalationSummary(BaseModel):
+    ticket_id: int
+    status: Literal["open", "in_progress", "resolved"]
+    reason: Literal["customer_requested", "insufficient_information"]
+
+
+class EscalationCreateRequest(BaseModel):
+    description: str | None = Field(default=None, max_length=4000)
+
+    @field_validator("description")
+    @classmethod
+    def validate_description(cls, value: str | None) -> str | None:
+        if value is None:
+            return None
+        description = value.strip()
+        return description or None
+
+
+class EscalationTicketResponse(BaseModel):
+    id: int
+    conversation_id: int
+    reason: Literal["customer_requested", "insufficient_information"]
+    status: Literal["open", "in_progress", "resolved"]
+    description: str | None
+    created_at: datetime
+    updated_at: datetime
+
+
+class EscalationStatusUpdateRequest(BaseModel):
+    status: Literal["open", "in_progress", "resolved"]

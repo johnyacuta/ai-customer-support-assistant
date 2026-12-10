@@ -4,6 +4,7 @@ from sqlalchemy import select
 from app.core.config import Settings
 from app.database.connection import create_session_factory
 from app.database.conversations import ConversationStore
+from app.database.escalations import EscalationStore
 from app.database.models import Message
 from app.main import create_app
 from app.services.rag.answer import (
@@ -15,6 +16,7 @@ from app.services.context_resolution import (
     ContextResolution,
     ContextResolutionError,
 )
+from app.services.escalation import EscalationPersistenceError
 
 
 class FakeContextResolver:
@@ -450,6 +452,177 @@ def test_submit_message_preserves_insufficient_information(
     assert response.status_code == 201
     assert response.json()["assistant_message"]["sources"] is None
     assert response.json()["assistant_message"]["insufficient_information"] is True
+
+
+def test_successful_answer_does_not_create_escalation(
+    database_engine,
+    fake_vector_store,
+    fake_ai_provider,
+) -> None:
+    client = create_conversation_test_app(
+        database_engine,
+        fake_vector_store,
+        fake_ai_provider,
+        FakeAnswerService(),
+    )
+
+    with client:
+        conversation_id = client.post("/conversations").json()["id"]
+        response = client.post(
+            f"/conversations/{conversation_id}/messages",
+            json={"content": "Question"},
+        )
+
+    assert response.status_code == 201
+    assert response.json()["escalation"] is None
+    with create_session_factory(database_engine)() as session:
+        assert EscalationStore(session).list_tickets() == []
+
+
+def test_insufficient_answer_creates_and_returns_escalation(
+    database_engine,
+    fake_vector_store,
+    fake_ai_provider,
+) -> None:
+    answer_service = FakeAnswerService()
+    answer_service.result = AnswerResult(
+        answer="I don't have enough information.",
+        sources=[],
+        insufficient_information=True,
+    )
+    client = create_conversation_test_app(
+        database_engine,
+        fake_vector_store,
+        fake_ai_provider,
+        answer_service,
+    )
+
+    with client:
+        conversation_id = client.post("/conversations").json()["id"]
+        response = client.post(
+            f"/conversations/{conversation_id}/messages",
+            json={"content": "Unsupported billing issue"},
+        )
+
+    assert response.status_code == 201
+    assert response.json()["escalation"] == {
+        "ticket_id": 1,
+        "status": "open",
+        "reason": "insufficient_information",
+    }
+    with create_session_factory(database_engine)() as session:
+        tickets = EscalationStore(session).list_tickets_for_conversation(
+            conversation_id
+        )
+    assert len(tickets) == 1
+    assert tickets[0].reason == "insufficient_information"
+    assert tickets[0].description == "Unsupported billing issue"
+
+
+def test_insufficient_answer_reuses_unresolved_escalation(
+    database_engine,
+    fake_vector_store,
+    fake_ai_provider,
+) -> None:
+    answer_service = FakeAnswerService()
+    answer_service.result = AnswerResult(
+        answer="I don't have enough information.",
+        sources=[],
+        insufficient_information=True,
+    )
+    client = create_conversation_test_app(
+        database_engine,
+        fake_vector_store,
+        fake_ai_provider,
+        answer_service,
+    )
+
+    with client:
+        conversation_id = client.post("/conversations").json()["id"]
+        first = client.post(
+            f"/conversations/{conversation_id}/messages",
+            json={"content": "First unsupported issue"},
+        )
+        second = client.post(
+            f"/conversations/{conversation_id}/messages",
+            json={"content": "Second unsupported issue"},
+        )
+
+    assert first.json()["escalation"]["ticket_id"] == second.json()["escalation"]["ticket_id"]
+
+
+def test_clarification_does_not_create_escalation(
+    database_engine,
+    fake_vector_store,
+    fake_ai_provider,
+) -> None:
+    context_resolver = FakeContextResolver()
+    context_resolver.resolution = ContextResolution(
+        "clarification",
+        "Which account issue are you referring to?",
+    )
+    client = create_conversation_test_app(
+        database_engine,
+        fake_vector_store,
+        fake_ai_provider,
+        FakeAnswerService(),
+        context_resolver,
+    )
+
+    with client:
+        conversation_id = client.post("/conversations").json()["id"]
+        response = client.post(
+            f"/conversations/{conversation_id}/messages",
+            json={"content": "What about the account?"},
+        )
+
+    assert response.json()["escalation"] is None
+    with create_session_factory(database_engine)() as session:
+        assert EscalationStore(session).list_tickets() == []
+
+
+def test_escalation_failure_returns_generic_error_and_preserves_user_message(
+    database_engine,
+    fake_vector_store,
+    fake_ai_provider,
+    monkeypatch,
+) -> None:
+    answer_service = FakeAnswerService()
+    answer_service.result = AnswerResult(
+        answer="I don't have enough information.",
+        sources=[],
+        insufficient_information=True,
+    )
+    client = create_conversation_test_app(
+        database_engine,
+        fake_vector_store,
+        fake_ai_provider,
+        answer_service,
+    )
+
+    def fail_ticket_creation(*args, **kwargs):
+        raise EscalationPersistenceError("database failure")
+
+    monkeypatch.setattr(
+        "app.services.escalation.EscalationService.create_ticket",
+        fail_ticket_creation,
+    )
+
+    with TestClient(client.app, raise_server_exceptions=False) as failing_client:
+        conversation_id = failing_client.post("/conversations").json()["id"]
+        response = failing_client.post(
+            f"/conversations/{conversation_id}/messages",
+            json={"content": "Unsupported issue"},
+        )
+        conversation = failing_client.get(
+            f"/conversations/{conversation_id}"
+        )
+
+    assert response.status_code == 500
+    assert response.json() == {"detail": "Internal server error"}
+    assert [message["content"] for message in conversation.json()["messages"]] == [
+        "Unsupported issue"
+    ]
 
 
 def test_submit_message_rejects_blank_content(

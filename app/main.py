@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import Engine
 
-from app.api.routers import ask, conversations, health, info
+from app.api.routers import ask, conversations, escalations, health, info
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.database.connection import (
@@ -102,6 +102,7 @@ def create_app(
     application.include_router(health.router)
     application.include_router(ask.router)
     application.include_router(conversations.router)
+    application.include_router(escalations.router)
 
     @application.exception_handler(Exception)
     async def handle_unexpected_error(request: Request, exception: Exception) -> JSONResponse:

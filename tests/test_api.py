@@ -1,6 +1,8 @@
 from fastapi.testclient import TestClient
 
 from app.core.config import Settings
+from app.database.connection import create_session_factory
+from app.database.escalations import EscalationStore
 from app.main import create_app
 from app.services.rag.service import RetrievedChunk
 
@@ -261,3 +263,31 @@ def test_ask_maps_retrieval_failure_to_bad_gateway(
     assert response.json() == {
         "detail": "Unable to generate a grounded answer at this time."
     }
+
+
+def test_ask_does_not_create_escalation(
+    database_engine,
+    fake_vector_store,
+    fake_ai_provider,
+) -> None:
+    fake_vector_store.results = [
+        RetrievedChunk(
+            id="faq.md::0",
+            content="FAQ",
+            metadata={"source": "faq.md", "chunk_index": 0},
+            distance=0.40,
+        )
+    ]
+    app = create_app(
+        Settings(_env_file=None),
+        database_engine=database_engine,
+        vector_store=fake_vector_store,
+        ai_provider=fake_ai_provider,
+    )
+
+    with TestClient(app) as client:
+        response = client.post("/ask", json={"question": "Question"})
+
+    assert response.status_code == 200
+    with create_session_factory(database_engine)() as session:
+        assert EscalationStore(session).list_tickets() == []
