@@ -16,6 +16,8 @@ class FakeVectorStore:
         self.added_chunks: tuple[list[DocumentChunk], list[list[float]]] | None = None
         self.search_request: tuple[list[float], int] | None = None
         self.replaced_sources: list[str] = []
+        self.results: list[RetrievedChunk] = []
+        self.error: Exception | None = None
 
     def check_health(self) -> None:
         if not self.healthy:
@@ -42,12 +44,22 @@ class FakeVectorStore:
 
     def search(self, embedding: list[float], top_k: int) -> list[RetrievedChunk]:
         self.search_request = (embedding, top_k)
-        return []
+        if self.error is not None:
+            raise self.error
+        return self.results
 
 
 class FakeAIProvider:
+    def __init__(self) -> None:
+        self.response = "Answer [1]"
+        self.generation_calls: list[tuple[str, str]] = []
+        self.generation_error: Exception | None = None
+
     def generate_response(self, prompt: str, context: str) -> str:
-        return f"{prompt}{context}"
+        self.generation_calls.append((prompt, context))
+        if self.generation_error is not None:
+            raise self.generation_error
+        return self.response
 
     def generate_embeddings(self, texts: Sequence[str]) -> list[list[float]]:
         return [[float(index)] for index, _ in enumerate(texts)]
