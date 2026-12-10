@@ -190,6 +190,7 @@ CHROMA_COLLECTION_NAME=knowledge_base
 KNOWLEDGE_BASE_DIRECTORY=./knowledge_base
 CHUNK_SIZE=800
 CHUNK_OVERLAP=100
+RETRIEVAL_TOP_K=5
 ```
 
 These are the implemented development defaults. The Ollama URL will need to change depending on where the API and Ollama run. For example, containers in the same Kubernetes namespace can communicate through a Kubernetes Service name.
@@ -276,6 +277,39 @@ Chunks stored: 12
 Documents skipped: 0
 Errors: 0
 ```
+
+## Phase 2B semantic retrieval
+
+`RAGService.retrieve` embeds a non-empty natural-language query using the configured provider and searches the same persistent Chroma collection populated by ingestion. It returns an empty list when there are no matches; provider and vector-store failures raise `RetrievalError` with the original error chained as the cause. The default result count is `RETRIEVAL_TOP_K` (5); callers may override it with `top_k`.
+
+The service can be used without adding a chat endpoint:
+
+```python
+from app.core.config import get_settings
+from app.services.ai.ollama import OllamaProvider
+from app.services.rag.service import RAGService
+from app.services.rag.vector_store import ChromaVectorStore
+
+settings = get_settings()
+store = ChromaVectorStore(
+    settings.chroma_persist_directory,
+    collection_name=settings.chroma_collection_name,
+)
+provider = OllamaProvider(
+    settings.ollama_base_url,
+    settings.llm_model,
+    settings.embedding_model,
+)
+try:
+    rag = RAGService(provider, store, default_top_k=settings.retrieval_top_k)
+    results = rag.retrieve("How can I reset my password?", top_k=3)
+    for result in results:
+        print(result.text, result.source, result.chunk_index, result.distance)
+finally:
+    store.close()
+```
+
+Distances are returned as provided by ChromaDB; they are not similarity scores, and their range depends on the collection's distance metric. Retrieval does not generate an answer or format customer-facing citations.
 
 ## Deployment approach
 

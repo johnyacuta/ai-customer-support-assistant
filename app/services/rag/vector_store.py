@@ -28,7 +28,7 @@ class VectorStore(Protocol):
     ) -> None:
         ...
 
-    def search(self, embedding: list[float], limit: int) -> list[RetrievedChunk]:
+    def search(self, embedding: list[float], top_k: int) -> list[RetrievedChunk]:
         ...
 
 
@@ -87,16 +87,21 @@ class ChromaVectorStore:
         if stale_ids:
             self._collection.delete(ids=stale_ids)
 
-    def search(self, embedding: list[float], limit: int) -> list[RetrievedChunk]:
+    def search(self, embedding: list[float], top_k: int) -> list[RetrievedChunk]:
+        if top_k < 1:
+            raise ValueError("The retrieval top_k must be greater than zero")
         result = self._collection.query(
             query_embeddings=[embedding],
-            n_results=limit,
+            n_results=top_k,
             include=["documents", "metadatas", "distances"],
         )
-        ids = result["ids"][0]
-        documents = result["documents"][0]
-        metadatas = result["metadatas"][0]
-        distances = result["distances"][0]
+        result_ids = result.get("ids") or [[]]
+        if not result_ids or not result_ids[0]:
+            return []
+        ids = result_ids[0]
+        documents = (result.get("documents") or [[]])[0]
+        metadatas = (result.get("metadatas") or [[]])[0]
+        distances = (result.get("distances") or [[]])[0]
         return [
             RetrievedChunk(
                 id=chunk_id,

@@ -58,8 +58,8 @@ class InMemoryVectorStore:
         }
         self.add_chunks(chunks, embeddings)
 
-    def search(self, embedding: list[float], limit: int) -> list[RetrievedChunk]:
-        self.search_requests.append((embedding, limit))
+    def search(self, embedding: list[float], top_k: int) -> list[RetrievedChunk]:
+        self.search_requests.append((embedding, top_k))
         return []
 
 
