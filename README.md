@@ -239,6 +239,97 @@ The Ollama embedding model is only needed for ingestion; it is not required to s
 ollama pull nomic-embed-text
 ```
 
+## Docker
+
+The FastAPI application can run in Docker while Ollama continues to run natively on the Windows host.
+
+### Prerequisites
+
+- Docker Desktop installed and running.
+- Ollama installed and running on the Windows host.
+- The required Ollama models downloaded:
+
+```bash
+ollama pull nomic-embed-text
+ollama pull llama3.2:3b
+```
+
+The API image does not contain Ollama or model weights.
+
+### Build and start
+
+From the repository root:
+
+```bash
+docker compose build
+docker compose up -d
+```
+
+Compose maps host port `8000` to the API container and configures `OLLAMA_BASE_URL=http://host.docker.internal:11434`.
+
+Before using AI endpoints, ingest the knowledge-base documents:
+
+```bash
+docker compose exec api uv run --no-sync python -m app.scripts.ingest
+```
+
+### Verify
+
+Check container status and logs:
+
+```bash
+docker compose ps
+docker compose logs --tail=100 api
+```
+
+Verify the application endpoints:
+
+```bash
+curl -sS http://127.0.0.1:8000/health
+curl -sS http://127.0.0.1:8000/ready
+```
+
+Open the API documentation at `http://127.0.0.1:8000/docs`.
+
+Test a grounded request:
+
+```bash
+curl -sS -X POST http://127.0.0.1:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question":"How do I reset my password?"}'
+```
+
+Stop the application without deleting persisted data:
+
+```bash
+docker compose down
+```
+
+### Persistence
+
+The `app-data` named volume is mounted at `/app/data`. It contains:
+
+- SQLite data at `/app/data/app.db`.
+- Persistent embedded ChromaDB data at `/app/data/chroma`.
+
+Stopping or recreating the container does not delete the named volume. The knowledge-base source files remain separate in `/app/knowledge_base`.
+
+To intentionally reset all local application data:
+
+```bash
+docker compose down --volumes
+```
+
+The next `docker compose up` recreates an empty database and ChromaDB store.
+
+### Architecture
+
+- FastAPI and Uvicorn run inside the API container.
+- SQLite and embedded ChromaDB run inside the same application process.
+- Ollama runs separately on the Windows host.
+- The container communicates with Ollama over HTTP through `host.docker.internal`.
+- Model weights are stored on the host and are not included in the API image.
+
 ## Testing
 
 The project uses pytest. Coverage includes:
