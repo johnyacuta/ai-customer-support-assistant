@@ -2,9 +2,18 @@
 
 An AI-powered customer support assistant prototype built as a technical take-home assessment. The intended application answers questions using a small knowledge base, preserves conversation context, cites supporting sources, and escalates unresolved issues to a human support workflow.
 
-> **Project status: Phase 1 foundation and Phase 2A ingestion implemented**
+> **Project status: Implemented MVP through Docker, Kind, Helm, conversation context, and human escalation**
 >
-> The current implementation includes the FastAPI foundation, configuration, SQLite models, an Ollama provider adapter, persistent Chroma storage, and a document-ingestion command. Chat, retrieval-based answering, and escalation workflows remain future work.
+> The implemented MVP includes document ingestion, RAG retrieval, grounded answers with citations, conversation history, contextual follow-ups, SQLite persistence, application-managed escalation tickets, Docker Compose, and a local Kind/Helm deployment.
+
+## Assignment deliverables
+
+- [Product Requirements Document](./docs/PRD.md)
+- [Architecture diagram and component responsibilities](./docs/architecture.md)
+- [Design decisions and security considerations](./docs/design-decisions.md)
+- [Execution evidence](./docs/evidence/execution-summary.md)
+- [Submission checklist](./docs/submission-checklist.md)
+- [Helm chart documentation](./helm/ai-customer-support-assistant/README.md)
 
 ## Assessment goals
 

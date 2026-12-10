@@ -1,0 +1,12 @@
+pod ready: true
+deployment ready: 1/1
+image: ai-customer-support-assistant-api:latest
+pvc: ai-customer-support-ai-customer-support-assistant-data
+pvc phase: Bound
+
+Documents discovered: 2
+Documents processed: 2
+Chunks generated: 3
+Chunks stored: 3
+Documents skipped: 0
+Errors: 0
