@@ -48,7 +48,8 @@ def create_app(
                 vector_store
                 if vector_store is not None
                 else ChromaVectorStore(
-                    persist_directory=resolved_settings.chroma_persist_directory
+                    persist_directory=resolved_settings.chroma_persist_directory,
+                    collection_name=resolved_settings.chroma_collection_name,
                 )
             )
             application.state.vector_store = active_vector_store

@@ -10,9 +10,29 @@ class FakeCollection:
     def __init__(self) -> None:
         self.upsert_call: dict[str, Any] | None = None
         self.query_call: dict[str, Any] | None = None
+        self.records: dict[str, dict[str, Any]] = {}
 
     def upsert(self, **kwargs: Any) -> None:
         self.upsert_call = kwargs
+        for index, chunk_id in enumerate(kwargs["ids"]):
+            self.records[chunk_id] = {
+                "document": kwargs["documents"][index],
+                "metadata": kwargs["metadatas"][index],
+                "embedding": kwargs["embeddings"][index],
+            }
+
+    def get(self, **kwargs: Any) -> dict[str, Any]:
+        source = kwargs["where"]["source"]
+        ids = [
+            chunk_id
+            for chunk_id, record in self.records.items()
+            if record["metadata"]["source"] == source
+        ]
+        return {"ids": ids}
+
+    def delete(self, **kwargs: Any) -> None:
+        for chunk_id in kwargs["ids"]:
+            self.records.pop(chunk_id, None)
 
     def query(self, **kwargs: Any) -> dict[str, Any]:
         self.query_call = kwargs
@@ -99,3 +119,35 @@ def test_persistent_chroma_stores_and_retrieves_explicit_embeddings(tmp_path) ->
     assert len(results) == 1
     assert results[0].content == "Support content"
     assert results[0].metadata == {"source": "faq.md"}
+
+
+def test_persistent_chroma_replaces_updated_source_without_stale_chunks(
+    tmp_path,
+) -> None:
+    store = ChromaVectorStore(
+        persist_directory=str(tmp_path / "chroma"),
+        collection_name="replacement_test",
+    )
+    source = "nested/faq.md"
+    long_document = [
+        DocumentChunk(f"{source}::{index}", f"Chunk {index}", {"source": source})
+        for index in range(3)
+    ]
+    short_document = [
+        DocumentChunk(
+            f"{source}::0",
+            "Updated chunk 0",
+            {"source": source, "chunk_index": 0, "filename": "faq.md"},
+        )
+    ]
+
+    try:
+        store.replace_source_chunks(source, long_document, [[0.1, 0.2]] * 3)
+        store.replace_source_chunks(source, short_document, [[0.1, 0.2]])
+        store.replace_source_chunks(source, short_document, [[0.1, 0.2]])
+        results = store.search([0.1, 0.2], limit=10)
+    finally:
+        store.close()
+
+    assert [result.id for result in results] == [f"{source}::0"]
+    assert results[0].content == "Updated chunk 0"

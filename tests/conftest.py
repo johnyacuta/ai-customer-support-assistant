@@ -15,6 +15,7 @@ class FakeVectorStore:
         self.healthy = True
         self.added_chunks: tuple[list[DocumentChunk], list[list[float]]] | None = None
         self.search_request: tuple[list[float], int] | None = None
+        self.replaced_sources: list[str] = []
 
     def check_health(self) -> None:
         if not self.healthy:
@@ -29,6 +30,15 @@ class FakeVectorStore:
         embeddings: list[list[float]],
     ) -> None:
         self.added_chunks = (chunks, embeddings)
+
+    def replace_source_chunks(
+        self,
+        source: str,
+        chunks: list[DocumentChunk],
+        embeddings: list[list[float]],
+    ) -> None:
+        self.replaced_sources.append(source)
+        self.add_chunks(chunks, embeddings)
 
     def search(self, embedding: list[float], limit: int) -> list[RetrievedChunk]:
         self.search_request = (embedding, limit)
