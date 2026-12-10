@@ -456,7 +456,7 @@ curl -sS -X POST \
 curl -sS -X POST \
   "http://127.0.0.1:8000/conversations/$conversation_id/messages" \
   -H "Content-Type: application/json" \
-  -d '{"content":"What if I don't receive the email?"}'
+  -d "{\"content\":\"What if I don't receive the email?\"}"
 
 curl -sS \
   "http://127.0.0.1:8000/conversations/$conversation_id"
