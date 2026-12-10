@@ -1,0 +1,6 @@
+apiVersion: v2
+name: ai-customer-support-assistant
+description: Local Kind deployment for the AI Customer Support Assistant
+type: application
+version: 0.1.0
+appVersion: "0.1.0"

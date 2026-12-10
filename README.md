@@ -330,6 +330,146 @@ The next `docker compose up` recreates an empty database and ChromaDB store.
 - The container communicates with Ollama over HTTP through `host.docker.internal`.
 - Model weights are stored on the host and are not included in the API image.
 
+## Helm and Kind
+
+The local Kubernetes deployment is defined in [helm/ai-customer-support-assistant/](./helm/ai-customer-support-assistant/). It is a local demonstration, not a production-ready cloud deployment.
+
+### Prerequisites
+
+- Docker Desktop running.
+- Kind, kubectl, and Helm installed.
+- Ollama running natively on the Windows host.
+- `nomic-embed-text` and `llama3.2:3b` available in Ollama.
+
+The chart uses the existing image `ai-customer-support-assistant-api:latest` with `imagePullPolicy: IfNotPresent`. It does not use a container registry.
+
+### Create or reuse the cluster
+
+Create a cluster if one does not already exist:
+
+```bash
+kind create cluster --name ai-customer-support
+```
+
+Reuse it later with:
+
+```bash
+kubectl config use-context kind-ai-customer-support
+```
+
+Build and load the API image:
+
+```bash
+docker build -t ai-customer-support-assistant-api:latest .
+kind load docker-image ai-customer-support-assistant-api:latest \
+  --name ai-customer-support
+```
+
+### Configure Ollama connectivity
+
+The chart defaults to:
+
+```yaml
+ollamaBaseUrl: http://host.docker.internal:11434
+```
+
+This hostname resolved from a Kind pod and an actual request to `/api/tags` succeeded in the validated local environment. No Ollama listen-address change or Windows Firewall rule was required for this setup. Override `config.ollamaBaseUrl` if your host networking uses a different reachable address.
+
+### Install or upgrade
+
+```bash
+kubectl create namespace ai-customer-support --dry-run=client -o yaml |
+  kubectl apply -f -
+
+helm upgrade --install ai-customer-support \
+  ./helm/ai-customer-support-assistant \
+  --namespace ai-customer-support \
+  --set image.repository=ai-customer-support-assistant-api \
+  --set image.tag=latest \
+  --set image.pullPolicy=IfNotPresent \
+  --wait \
+  --timeout=10m
+```
+
+The chart deploys one API replica because SQLite and embedded ChromaDB persistence are not designed for multiple replicas sharing the same `ReadWriteOnce` volume. The chart includes:
+
+- A `Deployment` with API and init containers.
+- A `ClusterIP` Service on port `8000`.
+- A `PersistentVolumeClaim` using the cluster default StorageClass.
+- A `ConfigMap` containing non-sensitive application settings.
+- Liveness and readiness probes for `/health` and `/ready`.
+- Non-root security context using UID/GID `10001`.
+
+The init container runs:
+
+```bash
+uv run --no-sync python -m app.scripts.ingest
+```
+
+It mounts the same `/app/data` volume as the API container and completes before the API starts. It runs again whenever a pod is recreated. The current ingestion process re-embeds unchanged documents, which is acceptable for this local MVP but not an ideal production initialization strategy.
+
+### Access and validate
+
+Forward the Service:
+
+```bash
+kubectl -n ai-customer-support port-forward \
+  service/ai-customer-support-ai-customer-support-assistant \
+  8000:8000
+```
+
+In another terminal:
+
+```bash
+curl -sS http://127.0.0.1:8000/health
+curl -sS http://127.0.0.1:8000/ready
+curl -sS -X POST http://127.0.0.1:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question":"How do I reset my password?"}'
+```
+
+Inspect resources and logs:
+
+```bash
+kubectl -n ai-customer-support get pods,pvc,svc,deployment
+kubectl -n ai-customer-support logs \
+  -l app.kubernetes.io/name=ai-customer-support-assistant \
+  -c ingest-knowledge-base
+kubectl -n ai-customer-support logs \
+  -l app.kubernetes.io/name=ai-customer-support-assistant \
+  -c api
+kubectl -n ai-customer-support describe pod \
+  -l app.kubernetes.io/name=ai-customer-support-assistant
+```
+
+### Persistence and cleanup
+
+The PVC preserves SQLite and ChromaDB across pod recreation. Delete the API pod to test recreation:
+
+```bash
+kubectl -n ai-customer-support delete pod \
+  -l app.kubernetes.io/name=ai-customer-support-assistant
+```
+
+Uninstall the release while retaining persistent data:
+
+```bash
+helm uninstall ai-customer-support --namespace ai-customer-support
+```
+
+Delete the PVC intentionally to reset application data:
+
+```bash
+kubectl -n ai-customer-support delete pvc \
+  ai-customer-support-ai-customer-support-assistant-data
+```
+
+Delete the local cluster when no longer needed:
+
+```bash
+kind delete cluster --name ai-customer-support
+```
+
 ## Testing
 
 The project uses pytest. Coverage includes:
