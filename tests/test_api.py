@@ -108,6 +108,62 @@ def test_ask_returns_grounded_answer_and_cited_source(
     }
 
 
+def test_ask_returns_all_sources_cited_by_combined_answer(
+    database_engine,
+    fake_vector_store,
+    fake_ai_provider,
+) -> None:
+    fake_vector_store.results = [
+        RetrievedChunk(
+            id="account-lockout.md::0",
+            content="Wait 15 minutes before attempting to log in again.",
+            metadata={"source": "account-lockout.md", "chunk_index": 0},
+            distance=0.35,
+        ),
+        RetrievedChunk(
+            id="password-reset.md::0",
+            content='Use "Forgot Password" to receive a reset link.',
+            metadata={"source": "password-reset.md", "chunk_index": 0},
+            distance=0.40,
+        ),
+    ]
+    fake_ai_provider.response = (
+        "Wait 15 minutes before trying again [1]. "
+        'Use "Forgot Password" to receive a reset link [2].'
+    )
+    app = create_app(
+        Settings(_env_file=None),
+        database_engine=database_engine,
+        vector_store=fake_vector_store,
+        ai_provider=fake_ai_provider,
+    )
+
+    with TestClient(app) as client:
+        response = client.post(
+            "/ask",
+            json={
+                "question": (
+                    "I forgot my password, but my account is also locked. "
+                    "What should I do?"
+                )
+            },
+        )
+
+    assert response.status_code == 200
+    assert response.json()["sources"] == [
+        {
+            "citation_id": 1,
+            "source": "account-lockout.md",
+            "chunk_index": 0,
+        },
+        {
+            "citation_id": 2,
+            "source": "password-reset.md",
+            "chunk_index": 0,
+        },
+    ]
+
+
 def test_ask_returns_insufficient_information_without_generation(
     database_engine,
     fake_vector_store,

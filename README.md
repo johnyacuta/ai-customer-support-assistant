@@ -337,7 +337,11 @@ Distances are returned as provided by ChromaDB; they are not similarity scores, 
 
 The request path uses the existing retrieval service to embed the question and retrieve chunks. Chunks are filtered using `MAX_RETRIEVAL_DISTANCE` (default `0.70`). This is an initial MVP heuristic based on the current sample collection, not a validated universal threshold. If no chunk passes the configured cutoff, `/ask` returns a deterministic insufficient-information response without calling the chat model.
 
-The `nomic-embed-text` model generates query and document embeddings for retrieval. The configured `llama3.2:3b` chat model generates the answer from the supplied context. Retrieved content is marked as untrusted reference material, and the prompt instructs the model to avoid outside knowledge or invented policies. Citation identifiers are assigned deterministically to the retained chunks. The application rejects unknown, malformed, or missing citations and returns only sources actually cited by the answer.
+The `nomic-embed-text` model generates query and document embeddings for retrieval. The configured `llama3.2:3b` chat model generates the answer from the supplied context. Retrieved content is marked as untrusted reference material, and the prompt instructs the model to avoid outside knowledge or invented policies. Citation identifiers are assigned deterministically to the retained chunks. The prompt requires every factual claim to cite its supporting context immediately, including all applicable sources for a multi-source claim. The application rejects unknown, malformed, or missing citations and returns only sources actually cited by the answer.
+
+Citation validation verifies citation syntax and identifiers, but it does not perform claim-level semantic verification. The prompt is therefore the primary guard against uncited factual claims; this MVP does not add a second LLM call or semantic entailment system.
+
+`insufficient_information` currently means that no retrieved chunk passed the configured distance cutoff. It does not mean that the model determined the retrieved context was incomplete for every part of a question. When context is available but does not fully answer a question, the prompt instructs the model to acknowledge that limitation without guessing.
 
 Start Ollama, pull the required models, ingest documents, and run the API:
 
