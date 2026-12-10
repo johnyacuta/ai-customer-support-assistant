@@ -13,6 +13,7 @@ def test_settings_load_from_environment(monkeypatch) -> None:
     monkeypatch.setenv("CHUNK_OVERLAP", "50")
     monkeypatch.setenv("RETRIEVAL_TOP_K", "7")
     monkeypatch.setenv("MAX_RETRIEVAL_DISTANCE", "0.65")
+    monkeypatch.setenv("CONVERSATION_HISTORY_LIMIT", "8")
 
     settings = Settings(_env_file=None)
 
@@ -25,6 +26,7 @@ def test_settings_load_from_environment(monkeypatch) -> None:
     assert settings.chunk_overlap == 50
     assert settings.retrieval_top_k == 7
     assert settings.max_retrieval_distance == 0.65
+    assert settings.conversation_history_limit == 8
 
 
 def test_settings_reject_unsupported_provider(monkeypatch) -> None:
@@ -47,3 +49,8 @@ def test_settings_reject_non_positive_retrieval_top_k() -> None:
 def test_settings_reject_non_positive_max_retrieval_distance() -> None:
     with pytest.raises(ValidationError):
         Settings(_env_file=None, max_retrieval_distance=0)
+
+
+def test_settings_reject_non_positive_conversation_history_limit() -> None:
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, conversation_history_limit=0)

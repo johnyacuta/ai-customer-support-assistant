@@ -227,8 +227,8 @@ The project currently uses `create_all` without schema migrations. A database cr
 
 For development data that can be discarded, stop the application and reset the default SQLite database:
 
-```powershell
-Remove-Item .\data\app.db
+```bash
+rm -f ./data/app.db
 ```
 
 Restart the application to recreate the schema. Back up any conversation data you need to retain first. If `DATABASE_URL` points to a different SQLite file, remove that configured file instead. This reset procedure is intentionally local-only; Alembic or another migration tool will be introduced when schema evolution requires it.
@@ -357,7 +357,7 @@ Citation validation verifies citation syntax and identifiers, but it does not pe
 
 Start Ollama, pull the required models, ingest documents, and run the API:
 
-```powershell
+```bash
 ollama pull nomic-embed-text
 ollama pull llama3.2:3b
 uv run python -m app.scripts.ingest
@@ -366,8 +366,10 @@ uv run fastapi dev app/main.py
 
 Test the endpoint from another terminal:
 
-```powershell
-curl.exe --% -X POST http://127.0.0.1:8000/ask -H "Content-Type: application/json" -d "{\"question\":\"How can I reset my password?\"}"
+```bash
+curl -sS -X POST http://127.0.0.1:8000/ask \
+  -H "Content-Type: application/json" \
+  -d '{"question":"How can I reset my password?"}'
 ```
 
 Generation or retrieval failures return HTTP 502 without exposing provider details. Empty questions return HTTP 422. This phase does not add conversation history, sessions, escalation, or answer streaming.
@@ -385,14 +387,22 @@ The conversation endpoints persist user and assistant messages while using the s
 
 Create a conversation:
 
-```powershell
-curl.exe -X POST http://127.0.0.1:8000/conversations
+```bash
+curl -sS -X POST http://127.0.0.1:8000/conversations
 ```
 
 Submit a message:
 
-```powershell
-curl.exe --% -X POST http://127.0.0.1:8000/conversations/1/messages -H "Content-Type: application/json" -d "{\"content\":\"How can I reset my password?\"}"
+```bash
+conversation_id=$(
+  curl -sS -X POST http://127.0.0.1:8000/conversations |
+  uv run python -c 'import json, sys; print(json.load(sys.stdin)["id"])'
+)
+
+curl -sS -X POST \
+  "http://127.0.0.1:8000/conversations/$conversation_id/messages" \
+  -H "Content-Type: application/json" \
+  -d '{"content":"How do I reset my password?"}'
 ```
 
 Example response:
@@ -424,7 +434,55 @@ Example response:
 
 The response contains both the persisted user message and assistant message, including citation sources and `insufficient_information` for the assistant response. If answer generation fails, the user message remains persisted and the endpoint returns HTTP 502 without an assistant message.
 
-`POST /ask` remains a stateless request-to-answer endpoint. Conversation-based message submission persists both sides of the exchange, but it does not pass prior conversation history to the answer service. Follow-up context and conversational memory are outside this phase.
+`POST /ask` remains a stateless request-to-answer endpoint. Conversation-based message submission uses the most recent `CONVERSATION_HISTORY_LIMIT` messages (default 10) to resolve references in follow-up questions before invoking the grounded answer service. The original user message is persisted unchanged before context resolution. Conversation history is treated only as untrusted intent context; it is not factual evidence and never appears as a citation source. Follow-up context is not passed into the answer service as conversation history, and conversational memory beyond the configured recent-message window is outside this phase.
+
+### Live Bash conversation test
+
+With the FastAPI server running in one terminal, use this complete flow in another Bash terminal:
+
+```bash
+conversation_id=$(
+  curl -sS -X POST http://127.0.0.1:8000/conversations |
+  uv run python -c 'import json, sys; print(json.load(sys.stdin)["id"])'
+)
+
+echo "Conversation ID: $conversation_id"
+
+curl -sS -X POST \
+  "http://127.0.0.1:8000/conversations/$conversation_id/messages" \
+  -H "Content-Type: application/json" \
+  -d '{"content":"How do I reset my password?"}'
+
+curl -sS -X POST \
+  "http://127.0.0.1:8000/conversations/$conversation_id/messages" \
+  -H "Content-Type: application/json" \
+  -d "{\"content\":\"What if I don't receive the email?\"}"
+
+curl -sS \
+  "http://127.0.0.1:8000/conversations/$conversation_id"
+```
+
+The follow-up should be resolved to a standalone password-reset question, while the original text remains stored unchanged. The response should include a knowledge-base citation and `insufficient_information: false`.
+
+Test a topic change:
+
+```bash
+curl -sS -X POST \
+  "http://127.0.0.1:8000/conversations/$conversation_id/messages" \
+  -H "Content-Type: application/json" \
+  -d '{"content":"How do I change my billing address?"}'
+```
+
+Test ambiguous intent:
+
+```bash
+curl -sS -X POST \
+  "http://127.0.0.1:8000/conversations/$conversation_id/messages" \
+  -H "Content-Type: application/json" \
+  -d '{"content":"What about the account?"}'
+```
+
+The ambiguous request should return a concise clarification without citations or a RAG answer. The topic-change request should be treated independently rather than inheriting password-reset context.
 
 ## Deployment approach
 

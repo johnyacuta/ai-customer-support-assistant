@@ -16,6 +16,7 @@ from app.database.connection import (
 from app.database.models import Base
 from app.services.ai.base import AIProvider
 from app.services.ai.ollama import OllamaProvider
+from app.services.context_resolution import ContextResolver, OllamaContextResolver
 from app.services.rag.answer import AnswerService
 from app.services.rag.service import RAGService
 from app.services.rag.vector_store import ChromaVectorStore, VectorStore
@@ -30,6 +31,7 @@ def create_app(
     vector_store: VectorStore | None = None,
     ai_provider: AIProvider | None = None,
     answer_service: AnswerService | None = None,
+    context_resolver: ContextResolver | None = None,
 ) -> FastAPI:
     configure_logging()
     resolved_settings = settings or get_settings()
@@ -78,6 +80,14 @@ def create_app(
                     active_ai_provider,
                     application.state.rag_service,
                     max_retrieval_distance=resolved_settings.max_retrieval_distance,
+                )
+            )
+            application.state.context_resolver = (
+                context_resolver
+                if context_resolver is not None
+                else OllamaContextResolver(
+                    active_ai_provider,
+                    history_limit=resolved_settings.conversation_history_limit,
                 )
             )
             yield

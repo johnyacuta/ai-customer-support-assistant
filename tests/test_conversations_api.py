@@ -11,6 +11,26 @@ from app.services.rag.answer import (
     AnswerResult,
     AnswerSource,
 )
+from app.services.context_resolution import (
+    ContextResolution,
+    ContextResolutionError,
+)
+
+
+class FakeContextResolver:
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, list[str]]] = []
+        self.resolution: ContextResolution | None = None
+        self.error: Exception | None = None
+        self.on_resolve = None
+
+    def resolve(self, question, history):
+        self.calls.append((question, [message.content for message in history]))
+        if self.on_resolve is not None:
+            self.on_resolve()
+        if self.error is not None:
+            raise self.error
+        return self.resolution or ContextResolution("question", question)
 
 
 class FakeAnswerService:
@@ -41,6 +61,7 @@ def create_conversation_test_app(
     fake_vector_store,
     fake_ai_provider,
     answer_service: FakeAnswerService,
+    context_resolver: FakeContextResolver | None = None,
 ) -> TestClient:
     app = create_app(
         Settings(_env_file=None),
@@ -48,6 +69,7 @@ def create_conversation_test_app(
         vector_store=fake_vector_store,
         ai_provider=fake_ai_provider,
         answer_service=answer_service,
+        context_resolver=context_resolver or FakeContextResolver(),
     )
     return TestClient(app)
 
@@ -219,6 +241,185 @@ def test_submit_message_persists_both_messages_and_sources(
     ]
     assert body["assistant_message"]["insufficient_information"] is False
     assert answer_service.calls == ["How do I reset my password?"]
+
+
+def test_follow_up_uses_prior_history_and_persists_original_question(
+    database_engine,
+    fake_vector_store,
+    fake_ai_provider,
+) -> None:
+    answer_service = FakeAnswerService()
+    context_resolver = FakeContextResolver()
+    context_resolver.resolution = ContextResolution(
+        "question",
+        "What should I do if I do not receive the password reset email?",
+    )
+    client = create_conversation_test_app(
+        database_engine,
+        fake_vector_store,
+        fake_ai_provider,
+        answer_service,
+        context_resolver,
+    )
+
+    with client:
+        conversation_id = client.post("/conversations").json()["id"]
+        client.post(
+            f"/conversations/{conversation_id}/messages",
+            json={"content": "How do I reset my password?"},
+        )
+        response = client.post(
+            f"/conversations/{conversation_id}/messages",
+            json={"content": "What if I don't receive the email?"},
+        )
+        conversation = client.get(f"/conversations/{conversation_id}")
+
+    assert response.status_code == 201
+    assert context_resolver.calls[1] == (
+        "What if I don't receive the email?",
+        [
+            "How do I reset my password?",
+            "Use the documented process [1].",
+        ],
+    )
+    assert answer_service.calls[-1] == (
+        "What should I do if I do not receive the password reset email?"
+    )
+    assert conversation.json()["messages"][2]["content"] == (
+        "What if I don't receive the email?"
+    )
+
+
+def test_user_message_is_persisted_before_context_resolution(
+    database_engine,
+    fake_vector_store,
+    fake_ai_provider,
+) -> None:
+    answer_service = FakeAnswerService()
+    context_resolver = FakeContextResolver()
+    session_factory = create_session_factory(database_engine)
+
+    def assert_user_message_is_persisted() -> None:
+        with session_factory() as session:
+            messages = session.scalars(select(Message)).all()
+        assert [message.content for message in messages] == ["Current question"]
+
+    context_resolver.on_resolve = assert_user_message_is_persisted
+    client = create_conversation_test_app(
+        database_engine,
+        fake_vector_store,
+        fake_ai_provider,
+        answer_service,
+        context_resolver,
+    )
+
+    with client:
+        conversation_id = client.post("/conversations").json()["id"]
+        response = client.post(
+            f"/conversations/{conversation_id}/messages",
+            json={"content": "Current question"},
+        )
+
+    assert response.status_code == 201
+
+
+def test_clarification_is_persisted_without_answer_generation(
+    database_engine,
+    fake_vector_store,
+    fake_ai_provider,
+) -> None:
+    answer_service = FakeAnswerService()
+    context_resolver = FakeContextResolver()
+    context_resolver.resolution = ContextResolution(
+        "clarification",
+        "Which account issue are you referring to?",
+    )
+    client = create_conversation_test_app(
+        database_engine,
+        fake_vector_store,
+        fake_ai_provider,
+        answer_service,
+        context_resolver,
+    )
+
+    with client:
+        conversation_id = client.post("/conversations").json()["id"]
+        response = client.post(
+            f"/conversations/{conversation_id}/messages",
+            json={"content": "What about the account?"},
+        )
+
+    assert response.status_code == 201
+    assert response.json()["assistant_message"]["content"] == (
+        "Which account issue are you referring to?"
+    )
+    assert response.json()["assistant_message"]["sources"] is None
+    assert response.json()["assistant_message"]["insufficient_information"] is False
+    assert answer_service.calls == []
+
+
+def test_context_resolution_failure_preserves_user_message(
+    database_engine,
+    fake_vector_store,
+    fake_ai_provider,
+) -> None:
+    answer_service = FakeAnswerService()
+    context_resolver = FakeContextResolver()
+    context_resolver.error = ContextResolutionError("Resolution failed")
+    client = create_conversation_test_app(
+        database_engine,
+        fake_vector_store,
+        fake_ai_provider,
+        answer_service,
+        context_resolver,
+    )
+
+    with client:
+        conversation_id = client.post("/conversations").json()["id"]
+        response = client.post(
+            f"/conversations/{conversation_id}/messages",
+            json={"content": "Follow-up"},
+        )
+        conversation = client.get(f"/conversations/{conversation_id}")
+
+    assert response.status_code == 502
+    assert response.json() == {
+        "detail": "Unable to process your message at this time."
+    }
+    assert [message["content"] for message in conversation.json()["messages"]] == [
+        "Follow-up"
+    ]
+    assert answer_service.calls == []
+
+
+def test_history_is_isolated_between_conversations(
+    database_engine,
+    fake_vector_store,
+    fake_ai_provider,
+) -> None:
+    answer_service = FakeAnswerService()
+    context_resolver = FakeContextResolver()
+    client = create_conversation_test_app(
+        database_engine,
+        fake_vector_store,
+        fake_ai_provider,
+        answer_service,
+        context_resolver,
+    )
+
+    with client:
+        first_id = client.post("/conversations").json()["id"]
+        second_id = client.post("/conversations").json()["id"]
+        client.post(
+            f"/conversations/{first_id}/messages",
+            json={"content": "Password question"},
+        )
+        client.post(
+            f"/conversations/{second_id}/messages",
+            json={"content": "Billing question"},
+        )
+
+    assert context_resolver.calls[1] == ("Billing question", [])
 
 
 def test_submit_message_preserves_insufficient_information(
