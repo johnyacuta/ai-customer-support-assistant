@@ -1,3 +1,4 @@
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
@@ -39,3 +40,39 @@ class AskResponse(BaseModel):
     answer: str
     sources: list[AnswerSource]
     insufficient_information: bool
+
+
+class ConversationResponse(BaseModel):
+    id: int
+    created_at: datetime
+    updated_at: datetime
+
+
+class MessageRequest(BaseModel):
+    content: str = Field(min_length=1)
+
+    @field_validator("content")
+    @classmethod
+    def validate_content(cls, value: str) -> str:
+        content = value.strip()
+        if not content:
+            raise ValueError("Message content must not be empty")
+        return content
+
+
+class MessageResponse(BaseModel):
+    id: int
+    role: Literal["user", "assistant"]
+    content: str
+    created_at: datetime
+    sources: list[AnswerSource] | None = None
+    insufficient_information: bool | None = None
+
+
+class ConversationDetailResponse(ConversationResponse):
+    messages: list[MessageResponse]
+
+
+class MessageSubmissionResponse(BaseModel):
+    user_message: MessageResponse
+    assistant_message: MessageResponse
