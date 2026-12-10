@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from app.database.conversations import ConversationStore
 from app.database.models import Conversation, Message
 from app.services.context_resolution import ContextResolver
+from app.services.escalation import EscalationService
 from app.services.rag.answer import AnswerService
 
 
@@ -11,6 +12,14 @@ class MessageSubmission:
     user_message: Message
     assistant_message: Message
     insufficient_information: bool
+    escalation: "EscalationSummary | None"
+
+
+@dataclass(frozen=True)
+class EscalationSummary:
+    ticket_id: int
+    status: str
+    reason: str
 
 
 class ConversationService:
@@ -20,6 +29,7 @@ class ConversationService:
         answer_service: AnswerService,
         context_resolver: ContextResolver,
         history_limit: int,
+        escalation_service: EscalationService,
     ) -> None:
         if history_limit < 1:
             raise ValueError("history_limit must be greater than zero")
@@ -27,6 +37,7 @@ class ConversationService:
         self._answer_service = answer_service
         self._context_resolver = context_resolver
         self._history_limit = history_limit
+        self._escalation_service = escalation_service
 
     def create_conversation(self) -> Conversation:
         return self._store.create_conversation()
@@ -62,9 +73,22 @@ class ConversationService:
                 user_message=user_message,
                 assistant_message=assistant_message,
                 insufficient_information=False,
+                escalation=None,
             )
 
         answer = self._answer_service.answer(resolution.text)
+        escalation = None
+        if answer.insufficient_information:
+            ticket = self._escalation_service.create_ticket(
+                conversation_id,
+                "insufficient_information",
+                content,
+            )
+            escalation = EscalationSummary(
+                ticket_id=ticket.id,
+                status=ticket.status,
+                reason=ticket.reason,
+            )
 
         assistant_message = self._store.save_message(
             conversation_id,
@@ -83,4 +107,5 @@ class ConversationService:
             user_message=user_message,
             assistant_message=assistant_message,
             insufficient_information=answer.insufficient_information,
+            escalation=escalation,
         )

@@ -488,6 +488,8 @@ The ambiguous request should return a concise clarification without citations or
 
 The hiring team did not specify a human-escalation workflow, external ticketing platform, or integration requirements. The current MVP therefore uses application-managed escalation tickets persisted in SQLite and associated with conversations.
 
+> **Human escalation assumption:** When the assistant cannot answer a customer question using the available support documentation, the system automatically creates or reuses an unresolved escalation ticket. Customers can also explicitly request human assistance. Clarification requests do not trigger escalation. Technical failures are handled separately and do not automatically create customer-support tickets.
+
 Tickets can represent:
 
 - An explicit customer request for human support (`customer_requested`).
@@ -495,7 +497,73 @@ Tickets can represent:
 
 Tickets begin with `open` status, can move to `in_progress` or `resolved`, and may be created multiple times for one conversation after a previous ticket is resolved. An unresolved ticket prevents duplicate escalation creation for the same conversation.
 
-This Phase 4A foundation provides the database model, persistence operations, and business rules only. It does not yet expose escalation API endpoints or connect escalation to `/ask` or conversation message submission. External integrations such as Zendesk or ServiceNow, notifications, assignment, priority, SLA, and a support-agent dashboard are intentionally out of scope. This is an implementation assumption pending clarification, not a confirmed hiring-team requirement.
+This foundation provides the database model, persistence operations, business rules, and API workflow. It does not connect `/ask` to automatic escalation. External integrations such as Zendesk or ServiceNow, notifications, assignment, priority, SLA, and a support-agent dashboard are intentionally out of scope. This is an implementation assumption pending clarification, not a confirmed hiring-team requirement.
+
+### Human escalation workflow
+
+Escalation tickets can be created through two paths:
+
+1. **Automatic escalation:** when a completed RAG answer has `insufficient_information: true`, the conversation message flow creates or reuses an unresolved ticket with reason `insufficient_information`.
+2. **Explicit escalation:** a customer can request human support through `POST /conversations/{conversation_id}/escalations`, which creates or reuses a ticket with reason `customer_requested`.
+
+Contextual clarification responses do not create tickets. Successful answers do not create tickets. `/ask` remains stateless and does not create tickets.
+
+Create an explicit escalation:
+
+```bash
+curl -sS -X POST \
+  "http://127.0.0.1:8000/conversations/$conversation_id/escalations" \
+  -H "Content-Type: application/json" \
+  -d '{"description":"I would like to speak with a support representative."}'
+```
+
+List tickets:
+
+```bash
+curl -sS http://127.0.0.1:8000/escalations
+curl -sS "http://127.0.0.1:8000/escalations?status=open"
+```
+
+Retrieve one ticket:
+
+```bash
+curl -sS "http://127.0.0.1:8000/escalations/$ticket_id"
+```
+
+Update a ticket status:
+
+```bash
+curl -sS -X PATCH \
+  "http://127.0.0.1:8000/escalations/$ticket_id" \
+  -H "Content-Type: application/json" \
+  -d '{"status":"in_progress"}'
+```
+
+Example ticket response:
+
+```json
+{
+  "id": 3,
+  "conversation_id": 1,
+  "reason": "customer_requested",
+  "status": "open",
+  "description": "I would like to speak with a support representative.",
+  "created_at": "2026-12-10T18:00:00Z",
+  "updated_at": "2026-12-10T18:00:00Z"
+}
+```
+
+Automatic escalation adds an optional `escalation` object to the conversation message response:
+
+```json
+{
+  "ticket_id": 3,
+  "status": "open",
+  "reason": "insufficient_information"
+}
+```
+
+Tickets are persisted in SQLite and are not sent to an external ticketing platform. The support-facing endpoints currently have no authentication or authorization, and there is no assignment, notification, SLA, priority, or support-agent dashboard. This workflow remains an MVP assumption pending clarification from the hiring team.
 
 ## Deployment approach
 

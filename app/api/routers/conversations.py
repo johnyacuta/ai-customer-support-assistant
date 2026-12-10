@@ -3,17 +3,20 @@ from sqlalchemy.orm import Session
 
 from app.database.connection import get_db_session
 from app.database.conversations import ConversationNotFoundError, ConversationStore
+from app.database.escalations import EscalationStore
 from app.database.models import Message
 from app.models.schemas import (
     AnswerSource,
     ConversationDetailResponse,
     ConversationResponse,
+    EscalationSummary,
     MessageRequest,
     MessageResponse,
     MessageSubmissionResponse,
 )
 from app.services.conversation import ConversationService
 from app.services.context_resolution import ContextResolutionError
+from app.services.escalation import EscalationService
 from app.services.rag.answer import AnswerGenerationError
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
@@ -28,6 +31,7 @@ def get_conversation_service(
         request.app.state.answer_service,
         request.app.state.context_resolver,
         request.app.state.settings.conversation_history_limit,
+        EscalationService(EscalationStore(session)),
     )
 
 
@@ -110,6 +114,15 @@ def submit_message(
         assistant_message=_to_message_response(
             submission.assistant_message,
             insufficient_information=submission.insufficient_information,
+        ),
+        escalation=(
+            EscalationSummary(
+                ticket_id=submission.escalation.ticket_id,
+                status=submission.escalation.status,
+                reason=submission.escalation.reason,
+            )
+            if submission.escalation is not None
+            else None
         ),
     )
 
