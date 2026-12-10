@@ -2,9 +2,9 @@
 
 An AI-powered customer support assistant prototype built as a technical take-home assessment. The intended application answers questions using a small knowledge base, preserves conversation context, cites supporting sources, and escalates unresolved issues to a human support workflow.
 
-> **Project status: Initial foundation / design phase**
+> **Project status: Phase 1 foundation implemented**
 >
-> This README describes the planned MVP and implementation direction. Features and commands marked as planned are not yet implemented or verified. Update this document as the project evolves.
+> The current implementation includes the FastAPI foundation, configuration, SQLite models, an Ollama provider adapter, and persistent Chroma/RAG service boundaries. The chat, ingestion, and escalation workflows remain future work.
 
 ## Assessment goals
 
@@ -172,7 +172,7 @@ The chat endpoint should accept a conversation/session identifier so follow-up m
 
 Configuration should be supplied through environment variables rather than hardcoded environment-specific values.
 
-A planned `.env.example` may contain:
+The checked-in `.env.example` contains:
 
 ```dotenv
 APP_NAME=AI Customer Support Assistant
@@ -188,69 +188,60 @@ EMBEDDING_MODEL=nomic-embed-text
 CHROMA_PERSIST_DIRECTORY=./data/chroma
 ```
 
-These values are illustrative defaults, not confirmation that configuration loading has been implemented. The Ollama URL will need to change depending on where the API and Ollama run. For example, containers in the same Kubernetes namespace can communicate through a Kubernetes Service name.
+These are the implemented development defaults. The Ollama URL will need to change depending on where the API and Ollama run. For example, containers in the same Kubernetes namespace can communicate through a Kubernetes Service name.
 
 Do not commit real credentials, tokens, or secrets. A real `.env` file should be excluded from version control.
 
-## Local development
+## Phase 1 local development
 
 ### Prerequisites
 
-Planned local prerequisites:
+Phase 1 prerequisites:
 
-- Python version compatible with the project's `pyproject.toml`.
+- Python 3.11 through 3.14.
 - [uv](https://docs.astral.sh/uv/)
-- [Ollama](https://ollama.com/)
-- Docker
-- [Kind](https://kind.sigs.k8s.io/) for the later Kubernetes phase
-- kubectl for the later Kubernetes phase
+
+Install [Ollama](https://ollama.com/) and pull the configured models when exercising AI operations. Docker, Kind, and kubectl are for later phases.
 
 ### Initial setup
 
-The exact commands will be finalized after the project files and scripts are implemented. The intended setup flow is:
+The initial setup flow is:
 
-1. Clone the repository.
-2. Install Python dependencies with uv.
-3. Copy `.env.example` to `.env` and review local settings.
-4. Install the selected Ollama models.
-5. Initialize the application database and ChromaDB storage.
-6. Start the FastAPI development server.
-7. Run the test suite.
+1. Install Python 3.11 through 3.14 and [uv](https://docs.astral.sh/uv/). The upper bound reflects the available ChromaDB `onnxruntime` wheels.
+2. Copy `.env.example` to `.env` and review local settings.
+3. Run `uv sync` to install the application and development dependencies.
+4. Start the API with `uv run fastapi dev app/main.py`.
+5. Run tests with `uv run pytest`.
 
-Planned Ollama model downloads:
+The SQLite schema is initialized with SQLAlchemy `create_all` when the application starts. ChromaDB uses its persistent embedded client and creates the configured collection. The database and vector-store directories are local runtime data and are excluded from version control.
+
+The Ollama models are only needed when an AI operation is invoked; they are not required to start the API or pass the test suite.
 
 ```bash
 ollama pull llama3.2:3b
 ollama pull nomic-embed-text
 ```
 
-Planned application commands (subject to the final `pyproject.toml` and implementation):
+## Phase 1 testing
 
-```bash
-uv sync
-uv run uvicorn app.main:app --reload
-uv run pytest
-```
+The project uses pytest.
 
-These commands are examples of the intended workflow and should be verified against the implemented project before being treated as supported commands.
-
-## Testing strategy
-
-The project will use pytest.
-
-Planned test coverage includes:
+The current pytest suite covers:
 
 - Application startup and API endpoint behavior.
 - Configuration loading and validation.
-- Database initialization and model behavior.
-- Conversation/session separation.
-- RAG ingestion and retrieval behavior.
-- AI-provider behavior using mocked responses.
-- Grounding and no-evidence response behavior.
-- Escalation and ticket creation.
+- Database schema initialization and model persistence.
+- RAG service coordination with mocked provider and vector-store dependencies.
+- Ollama adapter behavior using a mocked client.
 - Health and readiness behavior.
 
-Unit tests should not require a running Ollama instance or a hosted model API. External AI calls should be mocked for deterministic tests. A smaller number of optional integration tests can exercise a locally running Ollama instance.
+Tests do not require a running Ollama instance or a hosted model API. External AI calls and readiness dependencies are mocked for deterministic tests.
+
+## Phase 1 scope
+
+Implemented endpoints are `GET /`, `GET /health`, and `GET /ready`. Health reports process responsiveness; readiness checks SQLite and ChromaDB, not Ollama. The initial SQLite schema contains Conversation and Message only. The Ollama adapter and RAG boundaries are available for later phases, but there is no chat endpoint, full document ingestion pipeline, conversation workflow, ticket/escalation workflow, or deployment configuration yet.
+
+Embedding generation is explicit through the configured AI provider; ChromaDB is not configured to generate embeddings itself. Changing the embedding provider or model requires re-indexing the knowledge base.
 
 ## Deployment approach
 
