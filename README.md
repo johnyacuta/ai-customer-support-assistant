@@ -210,7 +210,7 @@ The initial setup flow is:
 1. Install Python 3.11 through 3.14 and [uv](https://docs.astral.sh/uv/). The upper bound reflects the available ChromaDB `onnxruntime` wheels.
 2. Copy `.env.example` to `.env` and review local settings.
 3. Run `uv sync` to install the application and development dependencies.
-4. Start the API with `uv run uvicorn app.main:app --reload`.
+4. Start the API with `uv run fastapi dev app/main.py`.
 5. Run tests with `uv run pytest`.
 
 The SQLite schema is initialized with SQLAlchemy `create_all` when the application starts. ChromaDB uses its persistent embedded client and creates the configured collection. The database and vector-store directories are local runtime data and are excluded from version control.
