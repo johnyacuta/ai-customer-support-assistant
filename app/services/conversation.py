@@ -2,6 +2,7 @@ from dataclasses import dataclass
 
 from app.database.conversations import ConversationStore
 from app.database.models import Conversation, Message
+from app.services.context_resolution import ContextResolver
 from app.services.rag.answer import AnswerService
 
 
@@ -17,9 +18,15 @@ class ConversationService:
         self,
         store: ConversationStore,
         answer_service: AnswerService,
+        context_resolver: ContextResolver,
+        history_limit: int,
     ) -> None:
+        if history_limit < 1:
+            raise ValueError("history_limit must be greater than zero")
         self._store = store
         self._answer_service = answer_service
+        self._context_resolver = context_resolver
+        self._history_limit = history_limit
 
     def create_conversation(self) -> Conversation:
         return self._store.create_conversation()
@@ -38,12 +45,26 @@ class ConversationService:
         conversation_id: int,
         content: str,
     ) -> MessageSubmission:
+        history = self._store.list_messages(conversation_id)[-self._history_limit :]
         user_message = self._store.save_message(
             conversation_id,
             "user",
             content,
         )
-        answer = self._answer_service.answer(content)
+        resolution = self._context_resolver.resolve(content, history)
+        if resolution.kind == "clarification":
+            assistant_message = self._store.save_message(
+                conversation_id,
+                "assistant",
+                resolution.text,
+            )
+            return MessageSubmission(
+                user_message=user_message,
+                assistant_message=assistant_message,
+                insufficient_information=False,
+            )
+
+        answer = self._answer_service.answer(resolution.text)
 
         assistant_message = self._store.save_message(
             conversation_id,

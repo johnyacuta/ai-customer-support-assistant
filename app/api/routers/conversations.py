@@ -13,6 +13,7 @@ from app.models.schemas import (
     MessageSubmissionResponse,
 )
 from app.services.conversation import ConversationService
+from app.services.context_resolution import ContextResolutionError
 from app.services.rag.answer import AnswerGenerationError
 
 router = APIRouter(prefix="/conversations", tags=["conversations"])
@@ -25,6 +26,8 @@ def get_conversation_service(
     return ConversationService(
         ConversationStore(session),
         request.app.state.answer_service,
+        request.app.state.context_resolver,
+        request.app.state.settings.conversation_history_limit,
     )
 
 
@@ -95,6 +98,11 @@ def submit_message(
         raise HTTPException(
             status_code=status.HTTP_502_BAD_GATEWAY,
             detail="Unable to generate a grounded answer at this time.",
+        ) from error
+    except ContextResolutionError as error:
+        raise HTTPException(
+            status_code=status.HTTP_502_BAD_GATEWAY,
+            detail="Unable to process your message at this time.",
         ) from error
 
     return MessageSubmissionResponse(

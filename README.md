@@ -424,7 +424,7 @@ Example response:
 
 The response contains both the persisted user message and assistant message, including citation sources and `insufficient_information` for the assistant response. If answer generation fails, the user message remains persisted and the endpoint returns HTTP 502 without an assistant message.
 
-`POST /ask` remains a stateless request-to-answer endpoint. Conversation-based message submission persists both sides of the exchange, but it does not pass prior conversation history to the answer service. Follow-up context and conversational memory are outside this phase.
+`POST /ask` remains a stateless request-to-answer endpoint. Conversation-based message submission uses the most recent `CONVERSATION_HISTORY_LIMIT` messages (default 10) to resolve references in follow-up questions before invoking the grounded answer service. The original user message is persisted unchanged before context resolution. Conversation history is treated only as untrusted intent context; it is not factual evidence and never appears as a citation source. Follow-up context is not passed into the answer service as conversation history, and conversational memory beyond the configured recent-message window is outside this phase.
 
 ## Deployment approach
 
