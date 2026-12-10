@@ -488,6 +488,8 @@ The ambiguous request should return a concise clarification without citations or
 
 The hiring team did not specify a human-escalation workflow, external ticketing platform, or integration requirements. The current MVP therefore uses application-managed escalation tickets persisted in SQLite and associated with conversations.
 
+> **Human escalation assumption:** When the assistant cannot answer a customer question using the available support documentation, the system automatically creates or reuses an unresolved escalation ticket. Customers can also explicitly request human assistance. Clarification requests do not trigger escalation. Technical failures are handled separately and do not automatically create customer-support tickets.
+
 Tickets can represent:
 
 - An explicit customer request for human support (`customer_requested`).
