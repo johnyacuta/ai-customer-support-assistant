@@ -484,6 +484,19 @@ curl -sS -X POST \
 
 The ambiguous request should return a concise clarification without citations or a RAG answer. The topic-change request should be treated independently rather than inheriting password-reset context.
 
+## Human escalation MVP assumption
+
+The hiring team did not specify a human-escalation workflow, external ticketing platform, or integration requirements. The current MVP therefore uses application-managed escalation tickets persisted in SQLite and associated with conversations.
+
+Tickets can represent:
+
+- An explicit customer request for human support (`customer_requested`).
+- A response that cannot be supported by the available knowledge base (`insufficient_information`).
+
+Tickets begin with `open` status, can move to `in_progress` or `resolved`, and may be created multiple times for one conversation after a previous ticket is resolved. An unresolved ticket prevents duplicate escalation creation for the same conversation.
+
+This Phase 4A foundation provides the database model, persistence operations, and business rules only. It does not yet expose escalation API endpoints or connect escalation to `/ask` or conversation message submission. External integrations such as Zendesk or ServiceNow, notifications, assignment, priority, SLA, and a support-agent dashboard are intentionally out of scope. This is an implementation assumption pending clarification, not a confirmed hiring-team requirement.
+
 ## Deployment approach
 
 ### Local Kubernetes first

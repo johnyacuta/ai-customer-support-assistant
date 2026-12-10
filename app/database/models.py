@@ -61,6 +61,11 @@ class Conversation(Base):
         cascade="all, delete-orphan",
         order_by=lambda: (Message.created_at, Message.id),
     )
+    escalation_tickets: Mapped[list["EscalationTicket"]] = relationship(
+        back_populates="conversation",
+        cascade="all, delete-orphan",
+        order_by=lambda: (EscalationTicket.created_at.desc(), EscalationTicket.id.desc()),
+    )
 
 
 class Message(Base):
@@ -85,3 +90,35 @@ class Message(Base):
         nullable=True,
     )
     conversation: Mapped[Conversation] = relationship(back_populates="messages")
+
+
+class EscalationTicket(Base):
+    __tablename__ = "escalation_tickets"
+    __table_args__ = (
+        CheckConstraint(
+            "reason IN ('customer_requested', 'insufficient_information')",
+            name="ck_escalation_tickets_reason",
+        ),
+        CheckConstraint(
+            "status IN ('open', 'in_progress', 'resolved')",
+            name="ck_escalation_tickets_status",
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    conversation_id: Mapped[int] = mapped_column(
+        ForeignKey("conversations.id", ondelete="CASCADE"),
+        index=True,
+    )
+    reason: Mapped[str] = mapped_column(String(32))
+    status: Mapped[str] = mapped_column(String(32), default="open")
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utc_now)
+    updated_at: Mapped[datetime] = mapped_column(
+        UTCDateTime(),
+        default=utc_now,
+        onupdate=utc_now,
+    )
+    conversation: Mapped[Conversation] = relationship(
+        back_populates="escalation_tickets"
+    )
