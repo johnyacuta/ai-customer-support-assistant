@@ -40,8 +40,8 @@ class FakeVectorStore:
         self.replaced_sources.append(source)
         self.add_chunks(chunks, embeddings)
 
-    def search(self, embedding: list[float], limit: int) -> list[RetrievedChunk]:
-        self.search_request = (embedding, limit)
+    def search(self, embedding: list[float], top_k: int) -> list[RetrievedChunk]:
+        self.search_request = (embedding, top_k)
         return []
 
 

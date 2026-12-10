@@ -11,6 +11,7 @@ def test_settings_load_from_environment(monkeypatch) -> None:
     monkeypatch.setenv("KNOWLEDGE_BASE_DIRECTORY", "./test-knowledge")
     monkeypatch.setenv("CHUNK_SIZE", "400")
     monkeypatch.setenv("CHUNK_OVERLAP", "50")
+    monkeypatch.setenv("RETRIEVAL_TOP_K", "7")
 
     settings = Settings(_env_file=None)
 
@@ -21,6 +22,7 @@ def test_settings_load_from_environment(monkeypatch) -> None:
     assert settings.knowledge_base_directory == "./test-knowledge"
     assert settings.chunk_size == 400
     assert settings.chunk_overlap == 50
+    assert settings.retrieval_top_k == 7
 
 
 def test_settings_reject_unsupported_provider(monkeypatch) -> None:
@@ -33,3 +35,8 @@ def test_settings_reject_unsupported_provider(monkeypatch) -> None:
 def test_settings_reject_chunk_overlap_at_or_above_chunk_size() -> None:
     with pytest.raises(ValidationError):
         Settings(_env_file=None, chunk_size=100, chunk_overlap=100)
+
+
+def test_settings_reject_non_positive_retrieval_top_k() -> None:
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None, retrieval_top_k=0)

@@ -51,3 +51,20 @@ def test_readiness_returns_service_unavailable_when_chroma_is_down(
         "status": "not_ready",
         "dependencies": {"sqlite": "available", "chroma": "unavailable"},
     }
+
+
+def test_app_configures_rag_service_with_retrieval_default(
+    database_engine,
+    fake_vector_store,
+    fake_ai_provider,
+) -> None:
+    app = create_app(
+        Settings(_env_file=None, retrieval_top_k=2),
+        database_engine=database_engine,
+        vector_store=fake_vector_store,
+        ai_provider=fake_ai_provider,
+    )
+    with TestClient(app):
+        app.state.rag_service.retrieve("question")
+
+    assert fake_vector_store.search_request == ([0.0], 2)

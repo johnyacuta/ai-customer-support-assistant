@@ -16,6 +16,7 @@ from app.database.connection import (
 from app.database.models import Base
 from app.services.ai.base import AIProvider
 from app.services.ai.ollama import OllamaProvider
+from app.services.rag.service import RAGService
 from app.services.rag.vector_store import ChromaVectorStore, VectorStore
 
 logger = logging.getLogger(__name__)
@@ -53,7 +54,7 @@ def create_app(
                 )
             )
             application.state.vector_store = active_vector_store
-            application.state.ai_provider = (
+            active_ai_provider = (
                 ai_provider
                 if ai_provider is not None
                 else OllamaProvider(
@@ -61,6 +62,12 @@ def create_app(
                     generation_model=resolved_settings.llm_model,
                     embedding_model=resolved_settings.embedding_model,
                 )
+            )
+            application.state.ai_provider = active_ai_provider
+            application.state.rag_service = RAGService(
+                active_ai_provider,
+                active_vector_store,
+                default_top_k=resolved_settings.retrieval_top_k,
             )
             yield
         finally:
