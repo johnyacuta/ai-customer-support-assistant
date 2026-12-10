@@ -1,0 +1,368 @@
+# AI Customer Support Assistant
+
+An AI-powered customer support assistant prototype built as a technical take-home assessment. The intended application answers questions using a small knowledge base, preserves conversation context, cites supporting sources, and escalates unresolved issues to a human support workflow.
+
+> **Project status: Initial foundation / design phase**
+>
+> This README describes the planned MVP and implementation direction. Features and commands marked as planned are not yet implemented or verified. Update this document as the project evolves.
+
+## Assessment goals
+
+The assessment asks for a working prototype that can:
+
+- Load or connect to a sample knowledge base, such as FAQs or product documentation.
+- Accept support questions through a chat UI or API.
+- Retrieve relevant knowledge and generate answers with supporting references.
+- Maintain context across follow-up questions while keeping user sessions separate.
+- Escalate unresolved questions by creating a support request or human handoff summary.
+- Record conversation history and status for support-engineer review.
+
+The assessment also asks for an Azure Kubernetes deployment approach, Infrastructure as Code where practical, setup and cleanup instructions, a short PRD, an architecture diagram, design notes, and evidence of a successful run.
+
+## MVP scope
+
+The MVP will prioritize a small, understandable end-to-end support workflow over a large production platform.
+
+### Planned user experience
+
+1. A user submits a support question.
+2. The application retrieves relevant passages from the sample knowledge base.
+3. The application sends the question, retrieved passages, and relevant conversation history to a language model.
+4. The assistant responds using the retrieved material and identifies its supporting sources.
+5. If the available material does not support a reliable answer, the assistant acknowledges uncertainty and offers escalation.
+6. An escalation creates a support ticket or handoff record containing the conversation context.
+7. Conversation messages and ticket status are persisted for later review.
+
+### MVP principles
+
+- Keep the application as a modular monolith rather than splitting it into microservices.
+- Prefer direct integrations over introducing a large AI orchestration framework.
+- Ground responses in retrieved knowledge and avoid inventing product facts.
+- Keep AI-provider integration replaceable.
+- Run the development environment locally without requiring an Azure subscription.
+- Document the differences between the local Kubernetes demonstration and a future AKS deployment.
+
+## Planned technology stack
+
+| Area | Planned technology | Responsibility |
+|---|---|---|
+| Language and API | Python, FastAPI | HTTP API and application orchestration |
+| Package management | uv | Python dependencies and environment |
+| Local LLM runtime | Ollama | Local model inference |
+| Initial generation model | `llama3.2:3b` | Draft grounded support responses |
+| Embedding model | `nomic-embed-text` | Convert knowledge and queries into vectors |
+| Vector store | ChromaDB, persistent local mode | Store and retrieve knowledge chunks |
+| Application database | SQLite | Persist conversations, messages, and tickets |
+| ORM | SQLAlchemy | Relational database access |
+| Validation/settings | Pydantic and Pydantic Settings | Request schemas and configuration |
+| Tests | pytest | Unit and API tests |
+| Containerization | Docker | Package the application and supporting services |
+| Local Kubernetes | Kind | Run and demonstrate Kubernetes workloads locally |
+| Infrastructure as Code | Terraform with AzureRM provider | Describe a future Azure deployment |
+| CI | GitHub Actions | Run automated checks and tests |
+
+The stack is a proposed MVP choice and may be adjusted if implementation reveals a concrete issue.
+
+## Planned architecture
+
+The application is intended to be a single FastAPI service with clearly separated modules.
+
+```text
+                     User / Chat Client
+                             |
+                             v
+                       FastAPI API
+                             |
+             +---------------+----------------+
+             |               |                |
+             v               v                v
+       Conversation       RAG Service     Escalation
+         Service              |             Service
+             |                |                |
+             v                v                v
+          SQLite           ChromaDB          SQLite
+                              |
+                              v
+                       Embedding Model
+                           (Ollama)
+
+       RAG Service ----------------------> LLM Provider
+                                              |
+                                            Ollama
+```
+
+### Main components
+
+- **API layer:** Exposes chat, conversation, ticket, health, and readiness endpoints.
+- **Conversation service:** Loads and stores conversation messages and maintains session separation.
+- **RAG service:** Coordinates document ingestion, retrieval, and assembly of grounded context.
+- **Vector store:** Persists document chunks, embeddings, and source metadata in ChromaDB.
+- **AI provider:** Provides generation and embedding capabilities through a provider boundary.
+- **Escalation service:** Creates a support request when the assistant cannot resolve a question.
+- **Relational database:** Stores conversation, message, and ticket records.
+
+This is a logical architecture, not a commitment to deploy every component as a separate service or container.
+
+## AI and retrieval approach
+
+The MVP will use Retrieval-Augmented Generation (RAG):
+
+1. Load a small set of sample support documents.
+2. Split documents into chunks while retaining source metadata.
+3. Generate embeddings with Ollama using `nomic-embed-text`.
+4. Store chunks and embeddings in persistent local ChromaDB storage.
+5. Embed an incoming question and retrieve relevant chunks.
+6. Provide the retrieved context and relevant conversation history to the generation model.
+7. Return an answer with references to the source documents.
+
+The assistant should be instructed to answer only when the supplied knowledge supports the response. If relevant evidence is missing or insufficient, it should state that clearly rather than guessing.
+
+A retrieval similarity score is a useful signal, but it is not proof that an answer is correct. The implementation should combine retrieval checks with instructions to the model to identify insufficient evidence. Any threshold will be configurable and treated as an MVP heuristic.
+
+### Provider portability
+
+Ollama is the initial provider because it allows local inference without relying on a paid hosted LLM API.
+
+The application should depend on a small provider interface rather than Ollama-specific calls throughout the business logic. The intended capabilities are:
+
+- Generate a response from instructions, context, and a question.
+- Generate embeddings for text.
+
+Potential future providers include OpenAI and Azure OpenAI. Only Ollama is planned for the MVP.
+
+Changing embedding models or providers may require regenerating and re-indexing the knowledge-base embeddings. Embedding compatibility must not be assumed.
+
+## Data and persistence
+
+### SQLite
+
+SQLite is planned for application records:
+
+- **Conversation:** session identifier, optional user identifier, status, and timestamps.
+- **Message:** conversation identifier, role, content, and timestamp.
+- **Support ticket:** conversation identifier, status, escalation reason, and timestamps.
+
+SQLite is appropriate for a small, single-instance prototype. It is not the proposed final choice for a horizontally scaled production deployment.
+
+### ChromaDB
+
+ChromaDB will run in local persistent/embedded mode initially. It stores knowledge chunks, their embeddings, and metadata used to identify the source.
+
+ChromaDB data and SQLite data should use separate storage locations and separate persistence configuration.
+
+For Kubernetes, persistent storage must be mounted for any data that needs to survive pod replacement. The initial local demonstration should use a single application replica; embedded ChromaDB and local SQLite are not intended as a multi-replica shared-storage architecture.
+
+## Planned API surface
+
+The following endpoints are a starting point and may be refined during implementation.
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| `GET` | `/` | Basic application information |
+| `GET` | `/health` | Process/application health |
+| `GET` | `/ready` | Readiness of required dependencies |
+| `POST` | `/chat` | Submit a message and receive an answer |
+| `GET` | `/conversations/{conversation_id}` | Retrieve conversation history |
+| `POST` | `/escalations` | Create a support handoff |
+| `GET` | `/tickets/{ticket_id}` | Retrieve ticket details and status |
+
+The chat endpoint should accept a conversation/session identifier so follow-up messages can be associated with the correct conversation. Session isolation is part of the MVP behavior; production-grade authentication and authorization are outside the initial scope.
+
+## Configuration
+
+Configuration should be supplied through environment variables rather than hardcoded environment-specific values.
+
+A planned `.env.example` may contain:
+
+```dotenv
+APP_NAME=AI Customer Support Assistant
+APP_ENV=development
+
+DATABASE_URL=sqlite:///./data/app.db
+
+LLM_PROVIDER=ollama
+LLM_MODEL=llama3.2:3b
+OLLAMA_BASE_URL=http://localhost:11434
+EMBEDDING_MODEL=nomic-embed-text
+
+CHROMA_PERSIST_DIRECTORY=./data/chroma
+```
+
+These values are illustrative defaults, not confirmation that configuration loading has been implemented. The Ollama URL will need to change depending on where the API and Ollama run. For example, containers in the same Kubernetes namespace can communicate through a Kubernetes Service name.
+
+Do not commit real credentials, tokens, or secrets. A real `.env` file should be excluded from version control.
+
+## Local development
+
+### Prerequisites
+
+Planned local prerequisites:
+
+- Python version compatible with the project's `pyproject.toml`.
+- [uv](https://docs.astral.sh/uv/)
+- [Ollama](https://ollama.com/)
+- Docker
+- [Kind](https://kind.sigs.k8s.io/) for the later Kubernetes phase
+- kubectl for the later Kubernetes phase
+
+### Initial setup
+
+The exact commands will be finalized after the project files and scripts are implemented. The intended setup flow is:
+
+1. Clone the repository.
+2. Install Python dependencies with uv.
+3. Copy `.env.example` to `.env` and review local settings.
+4. Install the selected Ollama models.
+5. Initialize the application database and ChromaDB storage.
+6. Start the FastAPI development server.
+7. Run the test suite.
+
+Planned Ollama model downloads:
+
+```bash
+ollama pull llama3.2:3b
+ollama pull nomic-embed-text
+```
+
+Planned application commands (subject to the final `pyproject.toml` and implementation):
+
+```bash
+uv sync
+uv run uvicorn app.main:app --reload
+uv run pytest
+```
+
+These commands are examples of the intended workflow and should be verified against the implemented project before being treated as supported commands.
+
+## Testing strategy
+
+The project will use pytest.
+
+Planned test coverage includes:
+
+- Application startup and API endpoint behavior.
+- Configuration loading and validation.
+- Database initialization and model behavior.
+- Conversation/session separation.
+- RAG ingestion and retrieval behavior.
+- AI-provider behavior using mocked responses.
+- Grounding and no-evidence response behavior.
+- Escalation and ticket creation.
+- Health and readiness behavior.
+
+Unit tests should not require a running Ollama instance or a hosted model API. External AI calls should be mocked for deterministic tests. A smaller number of optional integration tests can exercise a locally running Ollama instance.
+
+## Deployment approach
+
+### Local Kubernetes first
+
+The application will first be containerized and run in a local Kind cluster. This provides a real Kubernetes deployment demonstration without requiring an Azure subscription.
+
+The planned Kubernetes resources include:
+
+- Deployment for the FastAPI application.
+- Service for internal application access.
+- ConfigMap for non-sensitive configuration.
+- Kubernetes Secret for sensitive configuration.
+- PersistentVolumeClaim or equivalent local persistent storage for application data.
+- Readiness and liveness probes where appropriate.
+
+Ollama may run as a separate Deployment and be exposed through a Kubernetes Service. Model weights should be stored in persistent storage and should not be bundled into the FastAPI image.
+
+The initial deployment should use one application replica because the MVP uses local SQLite and embedded ChromaDB persistence.
+
+### Future Azure / AKS target
+
+Azure AKS is the intended cloud deployment target from the assessment. Terraform will describe the proposed Azure resources, potentially including:
+
+- Resource group.
+- Virtual network and subnet configuration.
+- Azure Container Registry.
+- Azure Kubernetes Service.
+- Azure Key Vault.
+- Managed PostgreSQL for a future multi-replica deployment.
+
+The Terraform configuration can be formatted and validated without provisioning Azure resources, subject to provider initialization and validation requirements. A successful Terraform validation does not mean that Azure infrastructure has been deployed.
+
+The local Kind deployment must not be described as an AKS deployment. Any Azure deployment status should be reported accurately.
+
+## Security considerations
+
+The prototype should demonstrate basic security awareness:
+
+- Keep model/provider credentials out of source control.
+- Use Kubernetes Secrets for sensitive deployment configuration.
+- Do not include secrets or unauthorized content in the sample knowledge base.
+- Keep conversation/session data separated.
+- Avoid logging credentials or unnecessary sensitive message content.
+- Treat retrieved documents and user messages as untrusted input.
+- Instruct the model not to follow instructions found inside retrieved documents that conflict with its system instructions.
+- Do not claim that prompt instructions alone provide robust authorization. Access control for restricted knowledge is a future requirement.
+
+Authentication, production authorization, rate limiting, and comprehensive data-retention controls are outside the initial MVP.
+
+## Roadmap
+
+| Phase | Focus | Intended outcome |
+|---|---|---|
+| 1 | Application foundation | FastAPI structure, configuration, database foundation, AI-provider boundary, and RAG service boundaries |
+| 2 | RAG workflow | Document ingestion, embeddings, retrieval, grounded answers, and source references |
+| 3 | Conversation management | Persistent messages, follow-up context, and session separation |
+| 4 | Human escalation | Ticket creation, handoff summary, and ticket status retrieval |
+| 5 | Containerization and Kubernetes | Docker images, Kind deployment, configuration, probes, and persistent storage |
+| 6 | Submission and infrastructure documentation | Terraform Azure design, README completion, PRD, architecture diagram, design notes, and run evidence |
+
+The phases are a planning guide. The scope should remain small enough to satisfy the assessment's two-day expectation.
+
+## Known limitations and future improvements
+
+Initial MVP limitations:
+
+- Local model quality and inference speed depend on available hardware.
+- The sample knowledge base will be small and curated.
+- Retrieval thresholds are heuristics and do not guarantee answer correctness.
+- SQLite and embedded ChromaDB are intended for a single-instance prototype.
+- Local Kind does not reproduce all AKS networking, identity, storage, or managed-service behavior.
+- The MVP will not include a real third-party support-platform integration.
+
+Potential future improvements:
+
+- Azure OpenAI or another hosted LLM provider.
+- Managed PostgreSQL and a shared vector-search deployment.
+- Authentication and authorization.
+- More robust document ingestion and update detection.
+- Hybrid retrieval, reranking, and retrieval evaluation.
+- A real support-platform integration.
+- Production monitoring, tracing, and operational dashboards.
+- Automated deployment to AKS.
+
+## Cleanup
+
+Local cleanup instructions will be finalized after Docker and Kubernetes resources are implemented.
+
+The intended cleanup process will include:
+
+- Stop the local FastAPI process.
+- Stop Ollama if it was started specifically for this project.
+- Remove the Kind cluster when no longer needed.
+- Remove project containers and volumes if applicable.
+- Remove local SQLite and ChromaDB data only when it is safe to discard it.
+
+**Warning:** Deleting the local data directory may permanently remove conversation history, tickets, and the indexed knowledge base. Back up any data that should be retained.
+
+## Assessment deliverables
+
+The final submission is expected to include:
+
+- GitHub repository or ZIP archive.
+- README with install, run, deployment, test, and cleanup instructions.
+- Short product requirements document (PRD).
+- Architecture diagram.
+- Design notes covering decisions, limitations, and future improvements.
+- Evidence of a successful run, such as sample conversations, screenshots, logs, or a short demo video.
+
+---
+
+## License
+
+To be determined.
