@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     chunk_size: int = Field(default=800, gt=0)
     chunk_overlap: int = Field(default=100, ge=0)
     retrieval_top_k: int = Field(default=5, gt=0)
+    max_retrieval_distance: float = Field(default=0.70, gt=0)
 
     @model_validator(mode="after")
     def validate_chunk_overlap(self) -> "Settings":

@@ -311,6 +311,53 @@ finally:
 
 Distances are returned as provided by ChromaDB; they are not similarity scores, and their range depends on the collection's distance metric. Retrieval does not generate an answer or format customer-facing citations.
 
+## Phase 2C grounded answer generation
+
+`POST /ask` accepts a customer question and returns a grounded answer, cited sources, and an `insufficient_information` indicator:
+
+```json
+{
+  "question": "How can I reset my password?"
+}
+```
+
+```json
+{
+  "answer": "You can reset your password by selecting Forgot Password on the login page. A reset link will be sent to your registered email address and expires after 30 minutes. [1]",
+  "sources": [
+    {
+      "citation_id": 1,
+      "source": "password-reset.md",
+      "chunk_index": 0
+    }
+  ],
+  "insufficient_information": false
+}
+```
+
+The request path uses the existing retrieval service to embed the question and retrieve chunks. Chunks are filtered using `MAX_RETRIEVAL_DISTANCE` (default `0.70`). This is an initial MVP heuristic based on the current sample collection, not a validated universal threshold. If no chunk passes the configured cutoff, `/ask` returns a deterministic insufficient-information response without calling the chat model.
+
+The `nomic-embed-text` model generates query and document embeddings for retrieval. The configured `llama3.2:3b` chat model generates the answer from the supplied context. Retrieved content is marked as untrusted reference material, and the prompt instructs the model to avoid outside knowledge or invented policies. Citation identifiers are assigned deterministically to the retained chunks. The application rejects unknown, malformed, or missing citations and returns only sources actually cited by the answer.
+
+Start Ollama, pull the required models, ingest documents, and run the API:
+
+```powershell
+ollama pull nomic-embed-text
+ollama pull llama3.2:3b
+uv run python -m app.scripts.ingest
+uv run fastapi dev app/main.py
+```
+
+Test the endpoint from another terminal:
+
+```powershell
+curl.exe -X POST http://127.0.0.1:8000/ask `
+  -H "Content-Type: application/json" `
+  -d '{\"question\":\"How can I reset my password?\"}'
+```
+
+Generation or retrieval failures return HTTP 502 without exposing provider details. Empty questions return HTTP 422. This phase does not add conversation history, sessions, escalation, or answer streaming.
+
 ## Deployment approach
 
 ### Local Kubernetes first

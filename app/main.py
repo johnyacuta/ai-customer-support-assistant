@@ -6,7 +6,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy import Engine
 
-from app.api.routers import health, info
+from app.api.routers import ask, health, info
 from app.core.config import Settings, get_settings
 from app.core.logging import configure_logging
 from app.database.connection import (
@@ -16,6 +16,7 @@ from app.database.connection import (
 from app.database.models import Base
 from app.services.ai.base import AIProvider
 from app.services.ai.ollama import OllamaProvider
+from app.services.rag.answer import AnswerService
 from app.services.rag.service import RAGService
 from app.services.rag.vector_store import ChromaVectorStore, VectorStore
 
@@ -69,6 +70,11 @@ def create_app(
                 active_vector_store,
                 default_top_k=resolved_settings.retrieval_top_k,
             )
+            application.state.answer_service = AnswerService(
+                active_ai_provider,
+                application.state.rag_service,
+                max_retrieval_distance=resolved_settings.max_retrieval_distance,
+            )
             yield
         finally:
             if active_vector_store is not None:
@@ -79,6 +85,7 @@ def create_app(
     application = FastAPI(title=resolved_settings.app_name, lifespan=lifespan)
     application.include_router(info.router)
     application.include_router(health.router)
+    application.include_router(ask.router)
 
     @application.exception_handler(Exception)
     async def handle_unexpected_error(request: Request, exception: Exception) -> JSONResponse:

@@ -2,6 +2,7 @@ from fastapi.testclient import TestClient
 
 from app.core.config import Settings
 from app.main import create_app
+from app.services.rag.service import RetrievedChunk
 
 
 def test_root_returns_application_information(test_client: TestClient) -> None:
@@ -68,3 +69,139 @@ def test_app_configures_rag_service_with_retrieval_default(
         app.state.rag_service.retrieve("question")
 
     assert fake_vector_store.search_request == ([0.0], 2)
+
+
+def test_ask_returns_grounded_answer_and_cited_source(
+    database_engine,
+    fake_vector_store,
+    fake_ai_provider,
+) -> None:
+    fake_vector_store.results = [
+        RetrievedChunk(
+            id="password-reset.md::0",
+            content="Reset instructions",
+            metadata={"source": "password-reset.md", "chunk_index": 0},
+            distance=0.40,
+        )
+    ]
+    app = create_app(
+        Settings(_env_file=None),
+        database_engine=database_engine,
+        vector_store=fake_vector_store,
+        ai_provider=fake_ai_provider,
+    )
+
+    with TestClient(app) as client:
+        response = client.post("/ask", json={"question": "How do I reset my password?"})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "answer": "Answer [1]",
+        "sources": [
+            {
+                "citation_id": 1,
+                "source": "password-reset.md",
+                "chunk_index": 0,
+            }
+        ],
+        "insufficient_information": False,
+    }
+
+
+def test_ask_returns_insufficient_information_without_generation(
+    database_engine,
+    fake_vector_store,
+    fake_ai_provider,
+) -> None:
+    fake_vector_store.results = [
+        RetrievedChunk(
+            id="refund.md::0",
+            content="Refund details",
+            metadata={"source": "refund.md", "chunk_index": 0},
+            distance=0.71,
+        )
+    ]
+    app = create_app(
+        Settings(_env_file=None, max_retrieval_distance=0.70),
+        database_engine=database_engine,
+        vector_store=fake_vector_store,
+        ai_provider=fake_ai_provider,
+    )
+
+    with TestClient(app) as client:
+        response = client.post("/ask", json={"question": "What is the refund policy?"})
+
+    assert response.status_code == 200
+    assert response.json()["insufficient_information"] is True
+    assert response.json()["sources"] == []
+    assert fake_ai_provider.generation_calls == []
+
+
+def test_ask_rejects_empty_question(
+    database_engine,
+    fake_vector_store,
+    fake_ai_provider,
+) -> None:
+    app = create_app(
+        Settings(_env_file=None),
+        database_engine=database_engine,
+        vector_store=fake_vector_store,
+        ai_provider=fake_ai_provider,
+    )
+
+    with TestClient(app) as client:
+        response = client.post("/ask", json={"question": "   "})
+
+    assert response.status_code == 422
+
+
+def test_ask_maps_provider_failure_to_bad_gateway(
+    database_engine,
+    fake_vector_store,
+    fake_ai_provider,
+) -> None:
+    fake_vector_store.results = [
+        RetrievedChunk(
+            id="faq.md::0",
+            content="FAQ",
+            metadata={"source": "faq.md", "chunk_index": 0},
+            distance=0.40,
+        )
+    ]
+    fake_ai_provider.generation_error = RuntimeError("Ollama unavailable")
+    app = create_app(
+        Settings(_env_file=None),
+        database_engine=database_engine,
+        vector_store=fake_vector_store,
+        ai_provider=fake_ai_provider,
+    )
+
+    with TestClient(app) as client:
+        response = client.post("/ask", json={"question": "Question"})
+
+    assert response.status_code == 502
+    assert response.json() == {
+        "detail": "Unable to generate a grounded answer at this time."
+    }
+
+
+def test_ask_maps_retrieval_failure_to_bad_gateway(
+    database_engine,
+    fake_vector_store,
+    fake_ai_provider,
+) -> None:
+    fake_vector_store.error = RuntimeError("Chroma unavailable")
+    app = create_app(
+        Settings(_env_file=None),
+        database_engine=database_engine,
+        vector_store=fake_vector_store,
+        ai_provider=fake_ai_provider,
+    )
+
+    with TestClient(app) as client:
+        response = client.post("/ask", json={"question": "Question"})
+
+    assert response.status_code == 502
+    assert response.json() == {
+        "detail": "Unable to generate a grounded answer at this time."
+    }
