@@ -156,6 +156,8 @@ curl -sS http://127.0.0.1:8000/docs
 
 ## Demonstrate the support workflow
 
+The commands in this section assume Bash, such as Git Bash on Windows. They use Bash syntax including command substitution and quoted variables; they are not PowerShell-compatible.
+
 ### A. Create a conversation
 
 ```bash
