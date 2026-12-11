@@ -14,6 +14,7 @@ Install and verify:
 - Helm.
 - uv.
 - Ollama.
+- jq.
 
 ```bash
 docker --version
@@ -23,9 +24,26 @@ kubectl version --client
 helm version --short
 uv --version
 ollama --version
+jq --version
 ```
 
 Run commands from the repository root unless stated otherwise.
+
+## Shell Environment
+
+This walkthrough uses **Bash** syntax.
+
+- **Windows:** Use Git Bash (included with Git for Windows) or WSL.
+- **macOS/Linux:** Use your preferred Bash-compatible terminal.
+
+Commands are written for Bash and may not work if pasted directly into PowerShell or Command Prompt.
+
+The examples use `jq` to pretty-print JSON responses. Install `jq` before starting and verify it is available:
+
+```bash
+bash --version
+jq --version
+```
 
 ## Start and verify Ollama
 
@@ -46,7 +64,7 @@ ollama list
 Verify the local Ollama API:
 
 ```bash
-curl -sS http://127.0.0.1:11434/api/tags
+curl -sS http://127.0.0.1:11434/api/tags | jq .
 ```
 
 The chart defaults to `http://host.docker.internal:11434`. A Kind pod uses that endpoint to reach host-native Ollama. Host-to-container networking varies by operating system and Docker configuration. If the pod cannot reach Ollama, check DNS, TCP connectivity, the Ollama listen address, and Windows Firewall settings. Do not assume `localhost` from inside the pod refers to the host.
@@ -163,7 +181,7 @@ The commands in this section assume Bash, such as Git Bash on Windows. They use 
 ```bash
 conversation_id=$(
   curl -sS -X POST http://127.0.0.1:8000/conversations |
-  uv run python -c 'import json, sys; print(json.load(sys.stdin)["id"])'
+  jq -r '.id'
 )
 
 echo "Conversation ID: $conversation_id"
@@ -177,7 +195,8 @@ The ID is generated dynamically; do not assume a fixed value.
 curl -sS -X POST \
   "http://127.0.0.1:8000/conversations/$conversation_id/messages" \
   -H "Content-Type: application/json" \
-  -d '{"content":"How do I reset my password?"}'
+  -d '{"content":"How do I reset my password?"}' |
+  jq .
 ```
 
 The answer should cite `password-reset.md`.
@@ -188,7 +207,8 @@ The answer should cite `password-reset.md`.
 curl -sS -X POST \
   "http://127.0.0.1:8000/conversations/$conversation_id/messages" \
   -H "Content-Type: application/json" \
-  -d '{"content":"What if I do not receive the email?"}'
+  -d '{"content":"What if I do not receive the email?"}' |
+  jq .
 ```
 
 The follow-up should resolve the implied password-reset email and remain grounded in the knowledge base.
@@ -199,7 +219,8 @@ The follow-up should resolve the implied password-reset email and remain grounde
 curl -sS -X POST \
   "http://127.0.0.1:8000/conversations/$conversation_id/messages" \
   -H "Content-Type: application/json" \
-  -d '{"content":"What is the refund policy?"}'
+  -d '{"content":"What is the refund policy?"}' |
+  jq .
 ```
 
 The response should have `insufficient_information: true`, no sources, and an escalation summary. Capture the ticket ID dynamically:
@@ -210,7 +231,7 @@ ticket_id=$(
     "http://127.0.0.1:8000/conversations/$conversation_id/messages" \
     -H "Content-Type: application/json" \
     -d '{"content":"What is the refund policy?"}' |
-  uv run python -c 'import json, sys; print(json.load(sys.stdin)["escalation"]["ticket_id"])'
+  jq -r '.escalation.ticket_id'
 )
 
 echo "Ticket ID: $ticket_id"
@@ -221,12 +242,13 @@ This repeats the unsupported request and creates or reuses the same unresolved t
 ### E. Retrieve and update the escalation
 
 ```bash
-curl -sS "http://127.0.0.1:8000/escalations/$ticket_id"
+curl -sS "http://127.0.0.1:8000/escalations/$ticket_id" | jq .
 
 curl -sS -X PATCH \
   "http://127.0.0.1:8000/escalations/$ticket_id" \
   -H "Content-Type: application/json" \
-  -d '{"status":"in_progress"}'
+  -d '{"status":"in_progress"}' |
+  jq .
 ```
 
 The API uses `open`, `in_progress`, and `resolved` statuses.
@@ -260,8 +282,8 @@ kubectl -n ai-customer-support port-forward \
 Verify persisted records:
 
 ```bash
-curl -sS "http://127.0.0.1:8000/conversations/$conversation_id"
-curl -sS "http://127.0.0.1:8000/escalations/$ticket_id"
+curl -sS "http://127.0.0.1:8000/conversations/$conversation_id" | jq .
+curl -sS "http://127.0.0.1:8000/escalations/$ticket_id" | jq .
 ```
 
 Optionally verify RAG again:
@@ -269,7 +291,8 @@ Optionally verify RAG again:
 ```bash
 curl -sS -X POST http://127.0.0.1:8000/ask \
   -H "Content-Type: application/json" \
-  -d '{"question":"How do I reset my password?"}'
+  -d '{"question":"How do I reset my password?"}' |
+  jq .
 ```
 
 The init container runs again during pod recreation and may re-embed unchanged documents. Do not delete the PVC before completing this check.
