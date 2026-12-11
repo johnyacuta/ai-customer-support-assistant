@@ -17,6 +17,14 @@ An AI-powered customer support assistant prototype built as a technical take-hom
 - [Limitations and future work](./docs/limitations-and-future-work.md)
 - [Helm chart documentation](./helm/ai-customer-support-assistant/README.md)
 
+### End-to-End Demo
+
+For a complete walkthrough of deploying the application locally to Kubernetes using Kind, see the [End-to-End Demo Guide](./docs/demo.md).
+
+The guide covers environment prerequisites, Ollama setup, Docker image building, Helm deployment, API testing, conversation and escalation workflows, persistence verification, and cleanup.
+
+The README provides the project overview, architecture, quick setup, and navigation. The demo guide provides the step-by-step reproduction instructions for reviewers.
+
 ## Assessment goals
 
 The assessment asks for a working prototype that can:
