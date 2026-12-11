@@ -2,9 +2,20 @@
 
 An AI-powered customer support assistant prototype built as a technical take-home assessment. The intended application answers questions using a small knowledge base, preserves conversation context, cites supporting sources, and escalates unresolved issues to a human support workflow.
 
-> **Project status: Phase 1 foundation and Phase 2A ingestion implemented**
+> **Project status: Implemented MVP through Docker, Kind, Helm, conversation context, and human escalation**
 >
-> The current implementation includes the FastAPI foundation, configuration, SQLite models, an Ollama provider adapter, persistent Chroma storage, and a document-ingestion command. Chat, retrieval-based answering, and escalation workflows remain future work.
+> The implemented MVP includes document ingestion, RAG retrieval, grounded answers with citations, conversation history, contextual follow-ups, SQLite persistence, application-managed escalation tickets, Docker Compose, and a local Kind/Helm deployment.
+
+## Assignment deliverables
+
+- [Product Requirements Document](./docs/PRD.md)
+- [Architecture diagram and component responsibilities](./docs/architecture.md)
+- [Design decisions and security considerations](./docs/design-decisions.md)
+- [Execution evidence](./docs/evidence/execution-summary.md)
+- [Reproducible demo walkthrough](./docs/demo.md)
+- [Submission checklist](./docs/submission-checklist.md)
+- [Limitations and future work](./docs/limitations-and-future-work.md)
+- [Helm chart documentation](./helm/ai-customer-support-assistant/README.md)
 
 ## Assessment goals
 
@@ -42,9 +53,9 @@ The MVP will prioritize a small, understandable end-to-end support workflow over
 - Run the development environment locally without requiring an Azure subscription.
 - Document the differences between the local Kubernetes demonstration and a future AKS deployment.
 
-## Planned technology stack
+## Technology stack
 
-| Area | Planned technology | Responsibility |
+| Area | Technology | Responsibility |
 |---|---|---|
 | Language and API | Python, FastAPI | HTTP API and application orchestration |
 | Package management | uv | Python dependencies and environment |
@@ -58,14 +69,14 @@ The MVP will prioritize a small, understandable end-to-end support workflow over
 | Tests | pytest | Unit and API tests |
 | Containerization | Docker | Package the application and supporting services |
 | Local Kubernetes | Kind | Run and demonstrate Kubernetes workloads locally |
-| Infrastructure as Code | Terraform with AzureRM provider | Describe a future Azure deployment |
+| Infrastructure as Code | Terraform with AzureRM provider | Future Azure deployment design |
 | CI | GitHub Actions | Run automated checks and tests |
 
-The stack is a proposed MVP choice and may be adjusted if implementation reveals a concrete issue.
+The stack is the implemented MVP choice.
 
-## Planned architecture
+## Architecture
 
-The application is intended to be a single FastAPI service with clearly separated modules.
+The application is a single FastAPI service with clearly separated modules.
 
 ```text
                      User / Chat Client
@@ -128,7 +139,7 @@ The application should depend on a small provider interface rather than Ollama-s
 - Generate a response from instructions, context, and a question.
 - Generate embeddings for text.
 
-Potential future providers include OpenAI and Azure OpenAI. Only Ollama is planned for the MVP.
+Potential future providers include OpenAI and Azure OpenAI. Only Ollama is implemented in the MVP.
 
 Changing embedding models or providers may require regenerating and re-indexing the knowledge-base embeddings. Embedding compatibility must not be assumed.
 
@@ -136,7 +147,7 @@ Changing embedding models or providers may require regenerating and re-indexing 
 
 ### SQLite
 
-SQLite is planned for application records:
+SQLite is used for application records:
 
 - **Conversation:** session identifier, optional user identifier, status, and timestamps.
 - **Message:** conversation identifier, role, content, and timestamp.
@@ -152,21 +163,26 @@ ChromaDB data and SQLite data should use separate storage locations and separate
 
 For Kubernetes, persistent storage must be mounted for any data that needs to survive pod replacement. The initial local demonstration should use a single application replica; embedded ChromaDB and local SQLite are not intended as a multi-replica shared-storage architecture.
 
-## Planned API surface
+## API surface
 
-The following endpoints are a starting point and may be refined during implementation.
+The implemented API surface includes:
 
 | Method | Endpoint | Purpose |
 |---|---|---|
 | `GET` | `/` | Basic application information |
 | `GET` | `/health` | Process/application health |
 | `GET` | `/ready` | Readiness of required dependencies |
-| `POST` | `/chat` | Submit a message and receive an answer |
+| `POST` | `/ask` | Submit a stateless question and receive a grounded answer |
+| `POST` | `/conversations` | Create a conversation |
+| `GET` | `/conversations` | List conversations |
 | `GET` | `/conversations/{conversation_id}` | Retrieve conversation history |
-| `POST` | `/escalations` | Create a support handoff |
-| `GET` | `/tickets/{ticket_id}` | Retrieve ticket details and status |
+| `POST` | `/conversations/{conversation_id}/messages` | Submit a message and persist the answer |
+| `POST` | `/conversations/{conversation_id}/escalations` | Explicitly request human support |
+| `GET` | `/escalations` | List tickets, optionally filtered by status |
+| `GET` | `/escalations/{ticket_id}` | Retrieve a ticket |
+| `PATCH` | `/escalations/{ticket_id}` | Update ticket status |
 
-The chat endpoint should accept a conversation/session identifier so follow-up messages can be associated with the correct conversation. Session isolation is part of the MVP behavior; production-grade authentication and authorization are outside the initial scope.
+Conversation messages are associated with a persisted conversation. Production-grade authentication and authorization are outside the MVP scope.
 
 ## Configuration
 
@@ -798,20 +814,19 @@ Tickets are persisted in SQLite and are not sent to an external ticketing platfo
 
 ## Deployment approach
 
-### Local Kubernetes first
+### Local Kubernetes
 
-The application will first be containerized and run in a local Kind cluster. This provides a real Kubernetes deployment demonstration without requiring an Azure subscription.
+The application is containerized and runs in a local Kind cluster. This provides a real Kubernetes deployment demonstration without requiring an Azure subscription.
 
-The planned Kubernetes resources include:
+The implemented Kubernetes resources include:
 
 - Deployment for the FastAPI application.
 - Service for internal application access.
 - ConfigMap for non-sensitive configuration.
-- Kubernetes Secret for sensitive configuration.
 - PersistentVolumeClaim or equivalent local persistent storage for application data.
 - Readiness and liveness probes where appropriate.
 
-Ollama may run as a separate Deployment and be exposed through a Kubernetes Service. Model weights should be stored in persistent storage and should not be bundled into the FastAPI image.
+The current local deployment uses host-native Ollama through `host.docker.internal`. A future deployment may run Ollama as a separate workload or replace it with hosted inference; model weights should not be bundled into the FastAPI image.
 
 The initial deployment should use one application replica because the MVP uses local SQLite and embedded ChromaDB persistence.
 
@@ -882,14 +897,13 @@ Potential future improvements:
 
 ## Cleanup
 
-Local cleanup instructions will be finalized after Docker and Kubernetes resources are implemented.
-
-The intended cleanup process will include:
-
-- Stop the local FastAPI process.
+- Stop the local API with `Ctrl+C`.
+- Stop Docker Compose with `docker compose down`.
+- Remove container data intentionally with `docker compose down --volumes`.
+- Uninstall the Helm release with `helm uninstall ai-customer-support --namespace ai-customer-support`.
+- Delete the PVC intentionally with `kubectl -n ai-customer-support delete pvc ai-customer-support-ai-customer-support-assistant-data`.
+- Delete the Kind cluster with `kind delete cluster --name ai-customer-support`.
 - Stop Ollama if it was started specifically for this project.
-- Remove the Kind cluster when no longer needed.
-- Remove project containers and volumes if applicable.
 - Remove local SQLite and ChromaDB data only when it is safe to discard it.
 
 **Warning:** Deleting the local data directory may permanently remove conversation history, tickets, and the indexed knowledge base. Back up any data that should be retained.
